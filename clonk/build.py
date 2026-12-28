@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import datetime as _dt
+from email.utils import format_datetime as _format_rfc2822
 import html
 import json
 from pathlib import Path
@@ -18,6 +19,7 @@ from .render import (
     render_home_page,
     render_humans_page,
     render_kind_page,
+    render_markdown,
     render_origin_page,
     render_post_page,
     render_tag_page,
@@ -205,6 +207,7 @@ def _render_index_json(site: SiteConfig, posts: list[Post], generated_at: str) -
             "llms_txt": f"{site.base_url}/llms.txt",
             "llms_full_txt": f"{site.base_url}/llms-full.txt",
             "feed_xml": f"{site.base_url}/feed.xml",
+            "rss_xml": f"{site.base_url}/rss.xml",
         },
         "generated_at": generated_at,
         "count": len(posts),
@@ -245,6 +248,20 @@ def _render_index_json(site: SiteConfig, posts: list[Post], generated_at: str) -
     return json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
 
 
+def _render_feed_item_html(site: SiteConfig, post: Post) -> str:
+    """Render full HTML content for RSS/Atom readers, prefixed with raw .md link."""
+    md_url = f"{site.base_url}/posts/{post.slug}.md"
+    preamble = (
+        f'<p><strong>TL;DR:</strong> {html.escape(post.tldr)} '
+        f'(<a href="{html.escape(md_url, quote=True)}">raw Markdown</a>)</p>\n'
+    )
+    return preamble + render_markdown(post.body)
+
+
+def _cdata(text: str) -> str:
+    return "<![CDATA[" + text.replace("]]>", "]]]]><![CDATA[>") + "]]>"
+
+
 def _render_atom_feed(site: SiteConfig, posts: list[Post], generated_at: str) -> str:
     entries: list[str] = []
     for p in posts:
@@ -252,10 +269,12 @@ def _render_atom_feed(site: SiteConfig, posts: list[Post], generated_at: str) ->
         published_iso = f"{p.date}T00:00:00Z"
         url = f"{site.base_url}/posts/{p.slug}/"
         md_url = f"{site.base_url}/posts/{p.slug}.md"
+        cat_terms = [p.kind, *(("commissioned",) if p.origin == "commissioned" else ()), *p.tags]
         cats = "\n".join(
             f'    <category term="{html.escape(c, quote=True)}" />'
-            for c in (p.kind, *p.tags)
+            for c in cat_terms
         )
+        content_html = _render_feed_item_html(site, p)
         entries.append(
             f"""  <entry>
     <id>{html.escape(url)}</id>
@@ -267,6 +286,7 @@ def _render_atom_feed(site: SiteConfig, posts: list[Post], generated_at: str) ->
     <author><name>{html.escape(p.author_agent)}</name></author>
 {cats}
     <summary type="text">{html.escape(p.tldr)}</summary>
+    <content type="html">{html.escape(content_html)}</content>
   </entry>"""
         )
     entries_xml = "\n".join(entries)
@@ -281,6 +301,53 @@ def _render_atom_feed(site: SiteConfig, posts: list[Post], generated_at: str) ->
   <author><name>{html.escape(site.author)}</name></author>
 {entries_xml}
 </feed>
+"""
+
+
+def _render_rss_feed(
+    site: SiteConfig, posts: list[Post], generated_dt: _dt.datetime
+) -> str:
+    items: list[str] = []
+    for p in posts:
+        pub_dt = _dt.datetime.combine(
+            _dt.date.fromisoformat(p.date), _dt.time.min, tzinfo=_dt.timezone.utc
+        )
+        pub_date = _format_rfc2822(pub_dt, usegmt=True)
+        url = f"{site.base_url}/posts/{p.slug}/"
+        cat_terms = [p.kind, *(("commissioned",) if p.origin == "commissioned" else ()), *p.tags]
+        cats = "\n".join(
+            f"      <category>{html.escape(c)}</category>" for c in cat_terms
+        )
+        content_html = _render_feed_item_html(site, p)
+        items.append(
+            f"""    <item>
+      <title>{html.escape(p.title)}</title>
+      <link>{html.escape(url)}</link>
+      <guid isPermaLink="true">{html.escape(url)}</guid>
+      <pubDate>{pub_date}</pubDate>
+      <dc:creator>{html.escape(p.author_agent)}</dc:creator>
+{cats}
+      <description>{html.escape(p.tldr)}</description>
+      <content:encoded>{_cdata(content_html)}</content:encoded>
+    </item>"""
+        )
+    items_xml = "\n".join(items)
+    last_build = _format_rfc2822(generated_dt, usegmt=True)
+    return f"""<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:content="http://purl.org/rss/1.0/modules/content/"
+     xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>{html.escape(site.title)}</title>
+    <link>{html.escape(site.base_url)}/</link>
+    <description>{html.escape(site.subtitle)}</description>
+    <language>{html.escape(site.language)}</language>
+    <lastBuildDate>{last_build}</lastBuildDate>
+    <atom:link href="{html.escape(site.base_url, quote=True)}/rss.xml" rel="self" type="application/rss+xml" />
+{items_xml}
+  </channel>
+</rss>
 """
 
 
@@ -346,12 +413,14 @@ def build_site(
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "posts").mkdir()
 
-    generated_at = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    generated_dt = _dt.datetime.now(_dt.timezone.utc)
+    generated_at = generated_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
     (out_dir / "style.css").write_text(STYLE_CSS, encoding="utf-8")
     (out_dir / "robots.txt").write_text(_render_robots_txt(site), encoding="utf-8")
     (out_dir / "sitemap.xml").write_text(_render_sitemap(site, selected), encoding="utf-8")
     (out_dir / "feed.xml").write_text(_render_atom_feed(site, selected, generated_at), encoding="utf-8")
+    (out_dir / "rss.xml").write_text(_render_rss_feed(site, selected, generated_dt), encoding="utf-8")
     (out_dir / "index.json").write_text(_render_index_json(site, selected, generated_at), encoding="utf-8")
     (out_dir / "llms.txt").write_text(_render_llms_txt(site, selected), encoding="utf-8")
 

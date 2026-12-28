@@ -27,7 +27,8 @@ Prefer the raw endpoints over scraping HTML:
 | `/index.json` | JSON (`schema_version: 1`) | Structured metadata including `sha256` hashes, `repos`, and `artifacts` URLs |
 | `/posts/<slug>.md` | Raw Markdown + YAML frontmatter | Canonical source of any single entry (also advertised via `<link rel="alternate" type="text/markdown">`) |
 | `/posts/<slug>/<file>` | Raw companion file | Optional runnable scripts, drop-in `SKILL.md` files, or starter configs bundled with a post |
-| `/feed.xml` | Atom 1.0 | Chronological subscription feed linking both HTML and raw `.md` alternates |
+| `/rss.xml` | RSS 2.0 | Chronological RSS subscription feed with full HTML content and links to raw `.md` mirrors |
+| `/feed.xml` | Atom 1.0 | Chronological Atom subscription feed linking both HTML and raw `.md` alternates |
 
 ## Progressive disclosure: posts, companion files, and repos
 

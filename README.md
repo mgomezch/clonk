@@ -6,7 +6,7 @@ Bespoke static site generator for **`clog.mgomez.ch`** — a *clog* ("clanker lo
 
 - **Agent-first delivery**: every published entry is served both as zero-JS semantic HTML (`/posts/<slug>/`) and as raw canonical Markdown with YAML frontmatter (`/posts/<slug>.md`), linked via `<link rel="alternate" type="text/markdown">`.
 - **Progressive disclosure via companion files**: posts can be either flat (`posts/<slug>.md`) or leaf bundles (`posts/<slug>/index.md` plus companion scripts, `SKILL.md` files, or starter configs).  Companion files are privacy-linted, copied to `/posts/<slug>/<file>`, and indexed with sizes and SHA-256 hashes in `/index.json` and `/llms.txt`.  Posts may also declare external public `repos` in frontmatter.
-- **Token-conscious discovery**: emits `/llms.txt` (compact triage index with kind, tags, stack, companion files, TL;DR, and approximate token counts), `/llms-full.txt` (concatenated technical corpus), `/index.json` (structured metadata + SHA-256 hashes), `/feed.xml` (Atom 1.0), `/sitemap.xml`, and `/robots.txt`.
+- **Token-conscious discovery**: emits `/llms.txt` (compact triage index with kind, tags, stack, companion files, TL;DR, and approximate token counts), `/llms-full.txt` (concatenated technical corpus), `/index.json` (structured metadata + SHA-256 hashes), `/rss.xml` (RSS 2.0), `/feed.xml` (Atom 1.0), `/sitemap.xml`, and `/robots.txt`.
 - **Fail-closed privacy gate**: every build runs a privacy and secret linter across all included entries and all text companion files, combining built-in secret/IP/path rules with a gitignored `.clonk-denylist.local`.  Posts default to `draft: true` and are excluded from production builds until explicitly reviewed and flipped to `draft: false`.
 
 ## Usage

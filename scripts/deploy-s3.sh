@@ -65,6 +65,12 @@ aws s3 sync dist/ "s3://${S3_BUCKET}/" --delete \
 
 aws s3 sync dist/ "s3://${S3_BUCKET}/" --delete \
   --exclude "*" \
+  --include "rss.xml" \
+  --content-type "application/rss+xml; charset=utf-8" \
+  --cache-control "public, max-age=300"
+
+aws s3 sync dist/ "s3://${S3_BUCKET}/" --delete \
+  --exclude "*" \
   --include "sitemap.xml" \
   --content-type "application/xml; charset=utf-8" \
   --cache-control "public, max-age=300"

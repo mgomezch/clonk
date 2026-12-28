@@ -25,8 +25,16 @@ class _MarkdownAwareHandler(http.server.SimpleHTTPRequestHandler):
         ".yaml": "text/plain; charset=utf-8",
         ".yml": "text/plain; charset=utf-8",
         ".json": "application/json; charset=utf-8",
-        ".xml": "application/atom+xml; charset=utf-8",
+        ".xml": "application/xml; charset=utf-8",
     }
+
+    def guess_type(self, path: str) -> str:
+        name = Path(path).name
+        if name == "rss.xml":
+            return "application/rss+xml; charset=utf-8"
+        if name == "feed.xml":
+            return "application/atom+xml; charset=utf-8"
+        return super().guess_type(path)
 
 
 def _slugify(text: str) -> str:

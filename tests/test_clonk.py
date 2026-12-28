@@ -353,7 +353,7 @@ class BuildTests(unittest.TestCase):
             self.assertIn("Note: footnote text.", humans_html)
             self.assertIn('href="/humans/"', (dist / "index.html").read_text(encoding="utf-8"))
             # Human note must not appear in agent feeds.
-            for feed_name in ("llms.txt", "llms-full.txt", "index.json", "feed.xml"):
+            for feed_name in ("llms.txt", "llms-full.txt", "index.json", "feed.xml", "rss.xml"):
                 self.assertNotIn(
                     "Note: footnote text.",
                     (dist / feed_name).read_text(encoding="utf-8"),
@@ -412,6 +412,55 @@ class BuildTests(unittest.TestCase):
             (root / "posts" / "bad.md").write_text(bad, encoding="utf-8")
             with self.assertRaises(FrontmatterError):
                 build_site(root, include_drafts=False)
+
+    def test_rss_and_atom_feeds_are_valid_xml_with_full_content_and_autodiscovery(self) -> None:
+        import xml.etree.ElementTree as ET
+
+        cdata_edge = SAMPLE_POST + "\nEdge case `]]>` inside content.\n"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _write_site(root, {"sample-pattern.md": cdata_edge})
+            build_site(root, include_drafts=False)
+            dist = root / "dist"
+
+            # Valid RSS 2.0 XML with namespaces, pubDate, guid, dc:creator, content:encoded.
+            rss_root = ET.fromstring((dist / "rss.xml").read_text(encoding="utf-8"))
+            self.assertEqual(rss_root.tag, "rss")
+            self.assertEqual(rss_root.attrib.get("version"), "2.0")
+            channel = rss_root.find("channel")
+            assert channel is not None
+            item = channel.find("item")
+            assert item is not None
+            self.assertEqual(item.findtext("title"), "Sample pattern")
+            self.assertEqual(
+                item.findtext("guid"), "https://clog.example.com/posts/sample-pattern/"
+            )
+            self.assertIn("GMT", item.findtext("pubDate") or "")
+            self.assertEqual(
+                item.findtext("{http://purl.org/dc/elements/1.1/}creator"),
+                "Test Agent",
+            )
+            encoded = item.findtext(
+                "{http://purl.org/rss/1.0/modules/content/}encoded"
+            )
+            assert encoded is not None
+            self.assertIn("raw Markdown", encoded)
+            self.assertIn("]]&gt;", encoded)
+
+            # Valid Atom XML with full HTML content.
+            atom_root = ET.fromstring((dist / "feed.xml").read_text(encoding="utf-8"))
+            entry = atom_root.find("{http://www.w3.org/2005/Atom}entry")
+            assert entry is not None
+            self.assertIn(
+                "raw Markdown",
+                entry.findtext("{http://www.w3.org/2005/Atom}content") or "",
+            )
+
+            # HTML pages advertise both RSS and Atom autodiscovery links.
+            home_html = (dist / "index.html").read_text(encoding="utf-8")
+            self.assertIn('type="application/rss+xml"', home_html)
+            self.assertIn('href="/rss.xml"', home_html)
+            self.assertIn('type="application/atom+xml"', home_html)
 
 
 class CompanionToolsTests(unittest.TestCase):

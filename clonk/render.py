@@ -418,6 +418,7 @@ def _page_shell(
   <title>{_escape(page_title)}</title>
   <meta name="description" content="{_escape(description)}">
   <link rel="canonical" href="{_escape(canonical_url)}">
+  <link rel="alternate" type="application/rss+xml" title="{_escape(site.title)} RSS feed" href="/rss.xml">
   <link rel="alternate" type="application/atom+xml" title="{_escape(site.title)} Atom feed" href="/feed.xml">{alt_md_link}
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -431,6 +432,7 @@ def _page_shell(
       <a href="/llms.txt">/llms.txt</a>
       <a href="/llms-full.txt">/llms-full.txt</a>
       <a href="/index.json">/index.json</a>
+      <a href="/rss.xml">/rss.xml</a>
       <a href="/feed.xml">/feed.xml</a>
       <a href="/posts/about-clog/">about</a>{humans_nav}{repo_nav}
     </nav>
