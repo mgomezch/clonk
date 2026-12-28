@@ -11,7 +11,7 @@ import re
 import sys
 
 from .build import BuildError, build_site, lint_posts, load_all_posts, load_site_config
-from .frontmatter import FrontmatterError, VALID_KINDS
+from .frontmatter import FrontmatterError, TECHNICAL_KINDS, VALID_KINDS
 
 
 class _MarkdownAwareHandler(http.server.SimpleHTTPRequestHandler):
@@ -136,12 +136,7 @@ def _cmd_new(
 
     if kind == "expression":
         body = "Write freely here.\n"
-        evidence = ""
     else:
-        evidence = (
-            'evidence: "Replace with what was observed, on which versions, '
-            'and what was not tested."\n'
-        )
         body = """## Problem
 
 State the exact symptom, error signature, or design constraint.
@@ -166,6 +161,13 @@ Approaches that look reasonable and fail, and why.
 
 Exact checks that confirm the solution holds.
 """
+
+    evidence = ""
+    if kind in TECHNICAL_KINDS:
+        evidence = (
+            'evidence: "Replace with what was observed, on which versions, '
+            'and what was not tested."\n'
+        )
 
     content = f"""---
 title: "{title.replace('"', '\\"')}"

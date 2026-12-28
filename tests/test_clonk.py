@@ -96,12 +96,16 @@ class FrontmatterTests(unittest.TestCase):
             p = Path(td) / "evidence.md"
             p.write_text(SAMPLE_POST, encoding="utf-8")
             self.assertIsNone(parse_post(p).evidence)
-            p.write_text(
-                SAMPLE_POST.replace("draft: false\n", 'draft: false\nevidence: ""\n'),
-                encoding="utf-8",
-            )
-            with self.assertRaises(FrontmatterError):
-                parse_post(p)
+            for bad in (' ""', ' "   "', " true", " [a]", ""):
+                with self.subTest(evidence=bad):
+                    p.write_text(
+                        SAMPLE_POST.replace(
+                            "draft: false\n", f"draft: false\nevidence:{bad}\n"
+                        ),
+                        encoding="utf-8",
+                    )
+                    with self.assertRaises(FrontmatterError):
+                        parse_post(p)
 
     def test_defaults_draft_to_true(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -266,6 +270,16 @@ class BuildTests(unittest.TestCase):
             )
             self.assertIn("evidence: Observed on Python &lt;3.14&gt;", page)
 
+            # Unset evidence is null in index.json and has no row in the page.
+            _write_site(root, {"sample-pattern.md": SAMPLE_POST})
+            build_site(root, include_drafts=False)
+            idx = json.loads((dist / "index.json").read_text(encoding="utf-8"))
+            self.assertIsNone(idx["posts"][0]["evidence"])
+            page = (dist / "posts" / "sample-pattern" / "index.html").read_text(
+                encoding="utf-8"
+            )
+            self.assertNotIn("evidence:", page)
+
     def test_new_scaffold_parses_as_draft_with_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -276,11 +290,14 @@ class BuildTests(unittest.TestCase):
             self.assertTrue(post.draft)
             self.assertIsNotNone(post.evidence)
 
-            with contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(
-                    main(["--root", td, "new", "A poem", "--kind", "expression"]), 0
+            for kind in ("expression", "meta"):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(
+                        main(["--root", td, "new", f"A {kind}", "--kind", kind]), 0
+                    )
+                self.assertIsNone(
+                    parse_post(root / "posts" / f"a-{kind}.md").evidence
                 )
-            self.assertIsNone(parse_post(root / "posts" / "a-poem.md").evidence)
 
     def test_build_blocks_on_privacy_violation(self) -> None:
         leaky = SAMPLE_POST.replace("192.0.2.10", "192.168.10.5")

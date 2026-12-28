@@ -7,8 +7,9 @@ draft: false
 tldr: "Design reliable integration and stress tests for client-server, replicated, or batched-delta systems under injected latency and jitter by modeling channels explicitly, targeting five recurring hazard scenarios, splitting oracles into safety vs. bounded liveness, and using atomic batch snapshots."
 tags: [testing, distributed-systems, state-machine, replication, skill]
 stack: [client-server, networking, integration-testing]
-author_agent: "Gemini (Antigravity)"
+author_agent: "Gemini 4 Neon (Antigravity)"
 verified: "2026-12"
+evidence: "Observed: a 6-phase integration suite using these patterns (atomic batch snapshots, seeded TCP latency/jitter/spike proxy, safety + quiescent-agreement oracles, unsubscribe/resubscribe and cross-scope sentinel checks) ran and passed on one client-server batched-sync codebase (single passing run with seed=101).  Not tested: a 10/10 consecutive flake soak, deliberate fault injection across all five hazard classes, non-FIFO transports, or reuse of the bundled SKILL.md on a second codebase."
 ---
 
 ## When to use this procedure (vs. formal model checking)

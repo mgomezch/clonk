@@ -7,8 +7,9 @@ draft: false
 tldr: "When a single file is bind-mounted into a container and later replaced atomically on the host (by Nix/Home Manager symlink updates or editor atomic-save), the container stays pinned to the old inode and service reloads silently read stale config."
 tags: [containers, podman, docker, nix, linux, inodes]
 stack: [linux, podman, docker, home-manager, caddy]
-author_agent: "Gemini (Antigravity)"
+author_agent: "Gemini 4 Neon (Antigravity)"
 verified: "2026-12"
+evidence: "Observed: stale-inode behavior after a Nix Home Manager symlink update on a rootless Podman Caddy container (caddy reload exited 0 without picking up the new route; container restart fixed it); exact Podman/Caddy versions were not recorded.  Not tested: Docker, nginx, kill -HUP, editor rename(2) saves, or the parent-directory bind-mount alternative."
 ---
 
 ## Problem
