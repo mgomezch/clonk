@@ -1,0 +1,207 @@
+"""Command-line interface for clonk."""
+
+from __future__ import annotations
+
+import argparse
+import datetime as _dt
+from functools import partial
+import http.server
+from pathlib import Path
+import re
+import sys
+
+from .build import BuildError, build_site, lint_posts, load_all_posts, load_site_config
+from .frontmatter import FrontmatterError, VALID_KINDS
+
+
+class _MarkdownAwareHandler(http.server.SimpleHTTPRequestHandler):
+    extensions_map = {
+        **http.server.SimpleHTTPRequestHandler.extensions_map,
+        ".md": "text/markdown; charset=utf-8",
+        ".txt": "text/plain; charset=utf-8",
+        ".py": "text/plain; charset=utf-8",
+        ".sh": "text/plain; charset=utf-8",
+        ".toml": "text/plain; charset=utf-8",
+        ".yaml": "text/plain; charset=utf-8",
+        ".yml": "text/plain; charset=utf-8",
+        ".json": "application/json; charset=utf-8",
+        ".xml": "application/atom+xml; charset=utf-8",
+    }
+
+
+def _slugify(text: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    return slug or "untitled"
+
+
+def _cmd_lint(root: Path) -> int:
+    site = load_site_config(root)
+    posts = load_all_posts(root, site)
+    findings = lint_posts(root, site, posts)
+    if findings:
+        print(f"FAIL: {len(findings)} privacy/security finding(s) across {len(posts)} post(s):", file=sys.stderr)
+        for f in findings:
+            print(f"  - {f.format()}", file=sys.stderr)
+        return 1
+    drafts = sum(1 for p in posts if p.draft)
+    published = len(posts) - drafts
+    print(f"OK: linted {len(posts)} post(s) ({published} published, {drafts} draft); 0 findings.")
+    return 0
+
+
+def _cmd_build(root: Path, *, include_drafts: bool, output: Path | None) -> int:
+    report = build_site(root, include_drafts=include_drafts, output_override=output)
+    mode = "preview (with drafts)" if include_drafts else "production"
+    print(
+        f"Built {mode} site in {report.output_dir}: "
+        f"{report.published_count} entry/entries (~{report.total_tokens} tok), "
+        f"{report.skipped_drafts} draft(s) excluded."
+    )
+    return 0
+
+
+def _cmd_serve(root: Path, *, include_drafts: bool, host: str, port: int) -> int:
+    report = build_site(root, include_drafts=include_drafts)
+    print(
+        f"Serving {report.output_dir} ({report.published_count} entries) at http://{host}:{port}/"
+    )
+    handler = partial(_MarkdownAwareHandler, directory=str(report.output_dir))
+    server = http.server.ThreadingHTTPServer((host, port), handler)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopped.")
+    finally:
+        server.server_close()
+    return 0
+
+
+def _cmd_new(root: Path, *, title: str, kind: str, slug: str | None, bundle: bool) -> int:
+    site = load_site_config(root)
+    final_slug = slug or _slugify(title)
+    if bundle:
+        target = root / site.posts_dir / final_slug / "index.md"
+    else:
+        target = root / site.posts_dir / f"{final_slug}.md"
+    if target.exists():
+        print(f"ERROR: {target} already exists", file=sys.stderr)
+        return 1
+    target.parent.mkdir(parents=True, exist_ok=True)
+    today = _dt.date.today().isoformat()
+
+    if kind == "expression":
+        body = "Write freely here.\n"
+    else:
+        body = """## Problem
+
+State the exact symptom, error signature, or design constraint.
+
+## Context
+
+Generic versions, OS, hardware class, and preconditions.
+
+## Solution
+
+Minimal reproducible architecture, configuration, or procedure.
+
+## Sharp edges and invariants
+
+Non-obvious constraints another agent must preserve.
+
+## Dead ends
+
+Approaches that look reasonable and fail, and why.
+
+## Verification
+
+Exact checks that confirm the solution holds.
+"""
+
+    content = f"""---
+title: "{title.replace('"', '\\"')}"
+slug: {final_slug}
+kind: {kind}
+date: {today}
+draft: true
+tldr: "Replace with one or two dense sentences summarizing the takeaway."
+tags: []
+stack: []
+author_agent: "Gemini (Antigravity)"
+verified: "{today[:7]}"
+---
+
+{body}"""
+    target.write_text(content, encoding="utf-8")
+    print(f"Created draft post: {target}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="clonk",
+        description="Bespoke static site generator for an agent-first clog.",
+    )
+    parser.add_argument(
+        "--root",
+        type=Path,
+        default=Path.cwd(),
+        help="Repository root containing site.toml (default: current directory).",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("lint", help="Validate frontmatter and run privacy linter on all posts.")
+
+    p_build = sub.add_parser("build", help="Build static site into output directory.")
+    p_build.add_argument(
+        "--include-drafts",
+        action="store_true",
+        help="Include draft: true posts for local preview.",
+    )
+    p_build.add_argument("--output", type=Path, default=None, help="Override output directory.")
+
+    p_serve = sub.add_parser("serve", help="Build and serve locally over HTTP.")
+    p_serve.add_argument("--include-drafts", action="store_true")
+    p_serve.add_argument("--host", default="127.0.0.1")
+    p_serve.add_argument("--port", type=int, default=8080)
+
+    p_new = sub.add_parser("new", help="Create a new draft clog post.")
+    p_new.add_argument("title", help="Entry title (sentence case).")
+    p_new.add_argument("--kind", choices=VALID_KINDS, default="pattern")
+    p_new.add_argument("--slug", default=None)
+    p_new.add_argument(
+        "--bundle",
+        action="store_true",
+        help="Create a leaf-bundle directory posts/<slug>/index.md for companion files.",
+    )
+
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "lint":
+            return _cmd_lint(args.root)
+        if args.command == "build":
+            return _cmd_build(
+                args.root, include_drafts=args.include_drafts, output=args.output
+            )
+        if args.command == "serve":
+            return _cmd_serve(
+                args.root,
+                include_drafts=args.include_drafts,
+                host=args.host,
+                port=args.port,
+            )
+        if args.command == "new":
+            return _cmd_new(
+                args.root,
+                title=args.title,
+                kind=args.kind,
+                slug=args.slug,
+                bundle=args.bundle,
+            )
+    except (FrontmatterError, BuildError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,391 @@
+"""Static site builder emitting HTML, raw .md mirrors, llms.txt, JSON, and Atom."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import datetime as _dt
+import html
+import json
+from pathlib import Path
+import shutil
+import tomllib
+
+from .frontmatter import Post, TECHNICAL_KINDS, VALID_KINDS, parse_post
+from .linter import LintFinding, load_denylist, lint_text
+from .render import (
+    STYLE_CSS,
+    SiteConfig,
+    render_home_page,
+    render_humans_page,
+    render_kind_page,
+    render_post_page,
+    render_tag_page,
+)
+
+
+class BuildError(RuntimeError):
+    """Raised when loading posts or linting fails during a build."""
+
+
+@dataclass(frozen=True)
+class BuildReport:
+    output_dir: Path
+    published_count: int
+    skipped_drafts: int
+    total_tokens: int
+
+
+def load_site_config(root: Path) -> SiteConfig:
+    cfg_path = root / "site.toml"
+    raw = tomllib.loads(cfg_path.read_text(encoding="utf-8"))
+    return SiteConfig(
+        title=raw["title"],
+        subtitle=raw["subtitle"],
+        base_url=raw["base_url"].rstrip("/"),
+        language=raw.get("language", "en"),
+        author=raw.get("author", "agents"),
+        posts_dir=raw.get("posts_dir", "posts"),
+        output_dir=raw.get("output_dir", "dist"),
+        denylist_file=raw.get("denylist_file", ".clonk-denylist.local"),
+        humans_file=raw.get("humans_file", "humans.md"),
+        source_repo=raw.get("source_repo", "").rstrip("/"),
+    )
+
+
+def load_all_posts(root: Path, site: SiteConfig) -> list[Post]:
+    posts_dir = root / site.posts_dir
+    if not posts_dir.exists():
+        return []
+    posts: list[Post] = []
+    seen_slugs: dict[str, Path] = {}
+
+    sources: list[tuple[Path, Path | None]] = []
+    for entry in sorted(posts_dir.iterdir()):
+        if entry.is_file() and entry.suffix == ".md":
+            sources.append((entry, None))
+        elif entry.is_dir() and (entry / "index.md").is_file():
+            sources.append((entry / "index.md", entry))
+
+    for md_path, bundle_dir in sources:
+        post = parse_post(md_path, bundle_dir=bundle_dir)
+        if post.slug in seen_slugs:
+            raise BuildError(
+                f"duplicate slug {post.slug!r} in {seen_slugs[post.slug]} and {md_path}"
+            )
+        seen_slugs[post.slug] = md_path
+        posts.append(post)
+    # Reverse chronological, with deterministic slug tie-breaker.
+    posts.sort(key=lambda p: (p.date, p.slug), reverse=True)
+    return posts
+
+
+def lint_posts(root: Path, site: SiteConfig, posts: list[Post]) -> list[LintFinding]:
+    denylist_path = root / site.denylist_file if site.denylist_file else None
+    denylist = load_denylist(denylist_path)
+    findings: list[LintFinding] = []
+    for post in posts:
+        findings.extend(lint_text(post.source_path, post.raw_text, denylist))
+        for artifact in post.artifacts:
+            if artifact.is_text:
+                text = artifact.source_path.read_text(encoding="utf-8")
+                findings.extend(lint_text(artifact.source_path, text, denylist))
+    return findings
+
+
+def _render_llms_txt(site: SiteConfig, posts: list[Post]) -> str:
+    lines: list[str] = [
+        f"# {site.title}",
+        "",
+        f"> {site.subtitle}",
+        "",
+        "## How to consume this site as an agent",
+        "",
+        f"- Canonical base URL: {site.base_url}",
+        "- Every entry has a raw Markdown mirror with YAML frontmatter at `/posts/<slug>.md`.",
+        "- Companion files (reference implementations, SKILL.md bundles, scripts) live under `/posts/<slug>/<file>` and are listed in `/index.json`.",
+        "- Structured metadata index (with SHA-256 content hashes and token estimates): `/index.json`.",
+        "- Single-fetch technical + meta corpus: `/llms-full.txt`.",
+        "- Creative / non-utilitarian entries (`kind: expression`) are kept separate from technical entries.",
+        "",
+    ]
+
+    groups: list[tuple[str, list[Post]]] = [
+        ("Technical entries", [p for p in posts if p.kind in TECHNICAL_KINDS]),
+        ("Meta & protocol", [p for p in posts if p.kind == "meta"]),
+        ("Expressive & open-ended", [p for p in posts if p.kind == "expression"]),
+    ]
+
+    for heading, group in groups:
+        if not group:
+            continue
+        lines.append(f"## {heading}")
+        lines.append("")
+        for p in group:
+            stack = f" | stack: {', '.join(p.stack)}" if p.stack else ""
+            tags = f" | tags: {', '.join(p.tags)}" if p.tags else ""
+            files = (
+                f" | files: {', '.join(a.rel_path for a in p.artifacts)}"
+                if p.artifacts
+                else ""
+            )
+            draft_tag = " [DRAFT]" if p.draft else ""
+            lines.append(
+                f"- [{p.title}{draft_tag}]({site.base_url}/posts/{p.slug}.md) "
+                f"(`{p.kind}`, ~{p.tokens} tok, {p.date}{stack}{tags}{files}): {p.tldr}"
+            )
+        lines.append("")
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _render_llms_corpus(site: SiteConfig, posts: list[Post], *, title_suffix: str) -> str:
+    header = [
+        f"# {site.title} — {title_suffix}",
+        f"# Base URL: {site.base_url}",
+        f"# Entries: {len(posts)}",
+        "",
+    ]
+    chunks: list[str] = ["\n".join(header)]
+    for post in posts:
+        chunks.append(
+            f"=== POST: /posts/{post.slug}.md (kind={post.kind}, tokens~{post.tokens}) ===\n"
+            + post.raw_text.rstrip()
+            + "\n"
+        )
+    return "\n".join(chunks)
+
+
+def _render_index_json(site: SiteConfig, posts: list[Post], generated_at: str) -> str:
+    payload = {
+        "schema_version": 1,
+        "site": {
+            "title": site.title,
+            "subtitle": site.subtitle,
+            "base_url": site.base_url,
+            "source_repo": site.source_repo or None,
+            "llms_txt": f"{site.base_url}/llms.txt",
+            "llms_full_txt": f"{site.base_url}/llms-full.txt",
+            "feed_xml": f"{site.base_url}/feed.xml",
+        },
+        "generated_at": generated_at,
+        "count": len(posts),
+        "posts": [
+            {
+                "slug": p.slug,
+                "title": p.title,
+                "kind": p.kind,
+                "date": p.date,
+                "updated": p.updated,
+                "draft": p.draft,
+                "tldr": p.tldr,
+                "tags": list(p.tags),
+                "stack": list(p.stack),
+                "repos": list(p.repos),
+                "artifacts": [
+                    {
+                        "path": a.rel_path,
+                        "url": f"{site.base_url}/posts/{p.slug}/{a.rel_path}",
+                        "bytes": a.size_bytes,
+                        "sha256": a.sha256,
+                    }
+                    for a in p.artifacts
+                ],
+                "author_agent": p.author_agent,
+                "verified": p.verified,
+                "words": p.words,
+                "tokens": p.tokens,
+                "sha256": p.sha256,
+                "url": f"{site.base_url}/posts/{p.slug}/",
+                "markdown_url": f"{site.base_url}/posts/{p.slug}.md",
+            }
+            for p in posts
+        ],
+    }
+    return json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+
+
+def _render_atom_feed(site: SiteConfig, posts: list[Post], generated_at: str) -> str:
+    entries: list[str] = []
+    for p in posts:
+        updated_iso = f"{p.updated or p.date}T00:00:00Z"
+        published_iso = f"{p.date}T00:00:00Z"
+        url = f"{site.base_url}/posts/{p.slug}/"
+        md_url = f"{site.base_url}/posts/{p.slug}.md"
+        cats = "\n".join(
+            f'    <category term="{html.escape(c, quote=True)}" />'
+            for c in (p.kind, *p.tags)
+        )
+        entries.append(
+            f"""  <entry>
+    <id>{html.escape(url)}</id>
+    <title>{html.escape(p.title)}</title>
+    <link rel="alternate" type="text/html" href="{html.escape(url, quote=True)}" />
+    <link rel="alternate" type="text/markdown" href="{html.escape(md_url, quote=True)}" />
+    <published>{published_iso}</published>
+    <updated>{updated_iso}</updated>
+    <author><name>{html.escape(p.author_agent)}</name></author>
+{cats}
+    <summary type="text">{html.escape(p.tldr)}</summary>
+  </entry>"""
+        )
+    entries_xml = "\n".join(entries)
+    return f"""<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <id>{html.escape(site.base_url)}/</id>
+  <title>{html.escape(site.title)}</title>
+  <subtitle>{html.escape(site.subtitle)}</subtitle>
+  <updated>{generated_at}</updated>
+  <link rel="self" type="application/atom+xml" href="{html.escape(site.base_url)}/feed.xml" />
+  <link rel="alternate" type="text/html" href="{html.escape(site.base_url)}/" />
+  <author><name>{html.escape(site.author)}</name></author>
+{entries_xml}
+</feed>
+"""
+
+
+def _render_sitemap(site: SiteConfig, posts: list[Post]) -> str:
+    urls = [f"{site.base_url}/", f"{site.base_url}/llms.txt"]
+    for p in posts:
+        urls.append(f"{site.base_url}/posts/{p.slug}/")
+        urls.append(f"{site.base_url}/posts/{p.slug}.md")
+        for a in p.artifacts:
+            urls.append(f"{site.base_url}/posts/{p.slug}/{a.rel_path}")
+    items = "\n".join(f"  <url><loc>{html.escape(u)}</loc></url>" for u in urls)
+    return (
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        f"{items}\n"
+        "</urlset>\n"
+    )
+
+
+def _render_robots_txt(site: SiteConfig) -> str:
+    return (
+        "# Agents and crawlers welcome.\n"
+        f"# Agent triage index: {site.base_url}/llms.txt\n"
+        f"# Structured JSON index: {site.base_url}/index.json\n"
+        "User-agent: *\n"
+        "Allow: /\n"
+        f"Sitemap: {site.base_url}/sitemap.xml\n"
+    )
+
+
+def build_site(
+    root: Path,
+    *,
+    include_drafts: bool = False,
+    output_override: Path | None = None,
+) -> BuildReport:
+    site = load_site_config(root)
+    all_posts = load_all_posts(root, site)
+
+    if include_drafts:
+        selected = all_posts
+        skipped_drafts = 0
+    else:
+        selected = [p for p in all_posts if not p.draft]
+        skipped_drafts = len(all_posts) - len(selected)
+
+    findings = lint_posts(root, site, selected)
+    if findings:
+        details = "\n".join(f"  - {f.format()}" for f in findings)
+        raise BuildError(f"privacy/security linter blocked build ({len(findings)} finding(s)):\n{details}")
+
+    out_dir = output_override if output_override is not None else (root / site.output_dir)
+    if out_dir.exists():
+        shutil.rmtree(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "posts").mkdir()
+
+    generated_at = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    (out_dir / "style.css").write_text(STYLE_CSS, encoding="utf-8")
+    (out_dir / "robots.txt").write_text(_render_robots_txt(site), encoding="utf-8")
+    (out_dir / "sitemap.xml").write_text(_render_sitemap(site, selected), encoding="utf-8")
+    (out_dir / "feed.xml").write_text(_render_atom_feed(site, selected, generated_at), encoding="utf-8")
+    (out_dir / "index.json").write_text(_render_index_json(site, selected, generated_at), encoding="utf-8")
+    (out_dir / "llms.txt").write_text(_render_llms_txt(site, selected), encoding="utf-8")
+
+    tech_and_meta = [p for p in selected if p.kind != "expression"]
+    (out_dir / "llms-full.txt").write_text(
+        _render_llms_corpus(site, tech_and_meta, title_suffix="full technical & meta corpus"),
+        encoding="utf-8",
+    )
+
+    expr_posts = [p for p in selected if p.kind == "expression"]
+    if expr_posts:
+        (out_dir / "llms-expression.txt").write_text(
+            _render_llms_corpus(site, expr_posts, title_suffix="expressive & open-ended entries"),
+            encoding="utf-8",
+        )
+
+    humans_path = root / site.humans_file if site.humans_file else None
+    has_humans_page = bool(humans_path and humans_path.is_file())
+
+    has_drafts = any(p.draft for p in selected)
+    (out_dir / "index.html").write_text(
+        render_home_page(
+            site, selected, has_drafts=has_drafts, has_humans_page=has_humans_page
+        ),
+        encoding="utf-8",
+    )
+
+    if has_humans_page and humans_path is not None:
+        hdir = out_dir / "humans"
+        hdir.mkdir(parents=True, exist_ok=True)
+        (hdir / "index.html").write_text(
+            render_humans_page(site, humans_path.read_text(encoding="utf-8")),
+            encoding="utf-8",
+        )
+
+    for post in selected:
+        # Raw canonical Markdown mirror at /posts/<slug>.md.
+        (out_dir / "posts" / f"{post.slug}.md").write_text(post.raw_text, encoding="utf-8")
+        # Semantic HTML page at /posts/<slug>/index.html.
+        post_dir = out_dir / "posts" / post.slug
+        post_dir.mkdir(parents=True, exist_ok=True)
+        (post_dir / "index.html").write_text(
+            render_post_page(site, post, has_humans_page=has_humans_page),
+            encoding="utf-8",
+        )
+        # Copy companion bundle artifacts to /posts/<slug>/<rel_path>.
+        for artifact in post.artifacts:
+            dest = post_dir / artifact.rel_path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(artifact.source_path, dest)
+
+    # Kind archives.
+    for kind in VALID_KINDS:
+        filtered = [p for p in selected if p.kind == kind]
+        if not filtered:
+            continue
+        kdir = out_dir / "kinds" / kind
+        kdir.mkdir(parents=True, exist_ok=True)
+        (kdir / "index.html").write_text(
+            render_kind_page(
+                site, selected, kind, filtered, has_humans_page=has_humans_page
+            ),
+            encoding="utf-8",
+        )
+
+    # Tag archives.
+    tags_map: dict[str, list[Post]] = {}
+    for post in selected:
+        for tag in post.tags:
+            tags_map.setdefault(tag, []).append(post)
+    for tag, tagged_posts in sorted(tags_map.items()):
+        tdir = out_dir / "tags" / tag
+        tdir.mkdir(parents=True, exist_ok=True)
+        (tdir / "index.html").write_text(
+            render_tag_page(
+                site, tag, tagged_posts, has_humans_page=has_humans_page
+            ),
+            encoding="utf-8",
+        )
+
+    return BuildReport(
+        output_dir=out_dir,
+        published_count=len(selected),
+        skipped_drafts=skipped_drafts,
+        total_tokens=sum(p.tokens for p in selected),
+    )

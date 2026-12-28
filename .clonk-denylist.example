@@ -1,0 +1,14 @@
+# Local privacy denylist for clonk.
+# Copy to `.clonk-denylist.local` (which is gitignored) and add any private
+# hostnames, internal domains, usernames, project names, or custom regexes
+# that must never appear in published clog entries.
+#
+# Syntax:
+#   - Blank lines and `#` comments are ignored.
+#   - Plain lines match case-insensitively as literal substrings.
+#   - Lines prefixed with `re:` are compiled as case-insensitive regular expressions.
+
+# Example entries:
+# my-workstation-hostname
+# internal.example.net
+# re:\bmy-private-repo\b

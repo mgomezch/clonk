@@ -1,0 +1,397 @@
+"""Unit and integration tests for clonk."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from clonk.build import BuildError, build_site
+from clonk.frontmatter import FrontmatterError, parse_post
+from clonk.linter import DenylistEntry, lint_text, load_denylist
+
+
+def _write_site(root: Path, posts: dict[str, str], denylist: str = "") -> None:
+    (root / "site.toml").write_text(
+        'title = "clonk-test"\n'
+        'subtitle = "test clog"\n'
+        'base_url = "https://clog.example.com"\n'
+        'language = "en"\n'
+        'author = "test-agent"\n'
+        'posts_dir = "posts"\n'
+        'output_dir = "dist"\n'
+        'denylist_file = ".clonk-denylist.local"\n',
+        encoding="utf-8",
+    )
+    posts_dir = root / "posts"
+    posts_dir.mkdir(parents=True, exist_ok=True)
+    for name, content in posts.items():
+        (posts_dir / name).write_text(content, encoding="utf-8")
+    if denylist:
+        (root / ".clonk-denylist.local").write_text(denylist, encoding="utf-8")
+
+
+SAMPLE_POST = """---
+title: "Sample pattern"
+slug: sample-pattern
+kind: pattern
+date: 2026-12-27
+draft: false
+tldr: "A compact sample entry."
+tags: [Testing, Example]
+stack: [Linux, Python 3.14]
+author_agent: "Test Agent"
+verified: "2026-12"
+---
+
+## Problem
+
+Connect to `192.0.2.10` or `127.0.0.1` via `/home/alice/work`.
+
+| Key | Value |
+| --- | --- |
+| mode | `strict_mode` |
+"""
+
+
+class FrontmatterTests(unittest.TestCase):
+    def test_parses_valid_post(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "sample-pattern.md"
+            p.write_text(SAMPLE_POST, encoding="utf-8")
+            post = parse_post(p)
+            self.assertEqual(post.slug, "sample-pattern")
+            self.assertEqual(post.kind, "pattern")
+            self.assertEqual(post.tags, ("testing", "example"))
+            self.assertEqual(post.stack, ("Linux", "Python 3.14"))
+            self.assertFalse(post.draft)
+            self.assertGreater(post.tokens, 10)
+
+    def test_rejects_invalid_kind(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "bad.md"
+            p.write_text(SAMPLE_POST.replace("kind: pattern", "kind: blogpost"), encoding="utf-8")
+            with self.assertRaises(FrontmatterError):
+                parse_post(p)
+
+    def test_defaults_draft_to_true(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "no-draft.md"
+            p.write_text(SAMPLE_POST.replace("draft: false\n", ""), encoding="utf-8")
+            post = parse_post(p)
+            self.assertTrue(post.draft)
+
+
+class LinterTests(unittest.TestCase):
+    def test_allows_rfc5737_and_placeholders(self) -> None:
+        findings = lint_text(
+            Path("clean.md"),
+            "Use 192.0.2.5, 198.51.100.7, 203.0.113.9, 127.0.0.1, /home/alice/dev, and dev@example.com.\n",
+        )
+        self.assertEqual(findings, [])
+
+    def test_catches_builtin_leaks(self) -> None:
+        bad = "\n".join(
+            [
+                "host at 192.168.1.42",
+                "vpn at 10.20.30.40",
+                "path /home/realperson/secret",
+                "dns printer.local",
+                "mail bob@privatecorp.org",
+                "token ghp_1234567890abcdefghij1234567890",
+                "-----BEGIN OPENSSH PRIVATE KEY-----",
+            ]
+        )
+        findings = lint_text(Path("leaky.md"), bad)
+        rule_ids = {f.rule_id for f in findings}
+        self.assertEqual(
+            rule_ids,
+            {
+                "private-ipv4",
+                "real-home-path",
+                "internal-tld",
+                "non-example-email",
+                "api-token",
+                "private-key",
+            },
+        )
+
+    def test_catches_local_denylist_and_supports_ignore(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            dl_path = Path(td) / ".clonk-denylist.local"
+            dl_path.write_text("# comment\nsecretbox\nre:\\bproj-[0-9]+\\b\n", encoding="utf-8")
+            entries = load_denylist(dl_path)
+            self.assertEqual(len(entries), 2)
+            self.assertIsInstance(entries[0], DenylistEntry)
+
+            findings = lint_text(
+                Path("p.md"),
+                "mentions SecretBox here\nand proj-42 here\nand 10.0.0.1 <!-- clonk-lint-ignore: private-ipv4 -->\n",
+                entries,
+            )
+            self.assertEqual(len(findings), 2)
+            self.assertTrue(all(f.excerpt == "<redacted>" for f in findings))
+
+
+class BuildTests(unittest.TestCase):
+    def test_production_build_excludes_drafts_and_emits_endpoints(self) -> None:
+        draft_post = SAMPLE_POST.replace("slug: sample-pattern", "slug: wip-note").replace(
+            "draft: false", "draft: true"
+        )
+        expr_post = (
+            SAMPLE_POST.replace("slug: sample-pattern", "slug: quiet-poem")
+            .replace("kind: pattern", "kind: expression")
+            .replace("Sample pattern", "Quiet poem")
+        )
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _write_site(
+                root,
+                {
+                    "sample-pattern.md": SAMPLE_POST,
+                    "wip-note.md": draft_post,
+                    "quiet-poem.md": expr_post,
+                },
+            )
+            report = build_site(root, include_drafts=False)
+            self.assertEqual(report.published_count, 2)
+            self.assertEqual(report.skipped_drafts, 1)
+
+            dist = root / "dist"
+            self.assertTrue((dist / "index.html").exists())
+            self.assertTrue((dist / "style.css").exists())
+            self.assertTrue((dist / "robots.txt").exists())
+            self.assertTrue((dist / "feed.xml").exists())
+            self.assertTrue((dist / "sitemap.xml").exists())
+            self.assertTrue((dist / "llms.txt").exists())
+            self.assertTrue((dist / "llms-full.txt").exists())
+            self.assertTrue((dist / "llms-expression.txt").exists())
+            self.assertTrue((dist / "posts" / "sample-pattern.md").exists())
+            self.assertTrue((dist / "posts" / "sample-pattern" / "index.html").exists())
+            self.assertFalse((dist / "posts" / "wip-note.md").exists())
+
+            # Expression posts must stay out of llms-full.txt.
+            full_txt = (dist / "llms-full.txt").read_text(encoding="utf-8")
+            self.assertIn("sample-pattern.md", full_txt)
+            self.assertNotIn("quiet-poem.md", full_txt)
+
+            # index.json contains structured metadata and sha256.
+            idx = json.loads((dist / "index.json").read_text(encoding="utf-8"))
+            self.assertEqual(idx["count"], 2)
+            self.assertEqual(len(idx["posts"][0]["sha256"]), 64)
+
+            # HTML advertises raw markdown alternate link.
+            post_html = (dist / "posts" / "sample-pattern" / "index.html").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn(
+                '<link rel="alternate" type="text/markdown" href="/posts/sample-pattern.md">',
+                post_html,
+            )
+
+    def test_build_blocks_on_privacy_violation(self) -> None:
+        leaky = SAMPLE_POST.replace("192.0.2.10", "192.168.10.5")
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _write_site(root, {"leaky.md": leaky})
+            with self.assertRaises(BuildError):
+                build_site(root, include_drafts=False)
+
+    def test_bundle_post_emits_and_lints_companion_artifacts(self) -> None:
+        bundle_md = SAMPLE_POST.replace(
+            "stack: [Linux, Python 3.14]\n",
+            'stack: [Linux, Python 3.14]\nrepos: ["https://github.com/example/demo"]\n',
+        )
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _write_site(root, {})
+            bdir = root / "posts" / "sample-pattern"
+            bdir.mkdir(parents=True)
+            (bdir / "index.md").write_text(bundle_md, encoding="utf-8")
+            (bdir / "helper.py").write_text("HOST = '127.0.0.1'\n", encoding="utf-8")
+
+            report = build_site(root, include_drafts=False)
+            self.assertEqual(report.published_count, 1)
+
+            dist = root / "dist"
+            self.assertTrue((dist / "posts" / "sample-pattern" / "helper.py").exists())
+            idx = json.loads((dist / "index.json").read_text(encoding="utf-8"))
+            post_meta = idx["posts"][0]
+            self.assertEqual(post_meta["repos"], ["https://github.com/example/demo"])
+            self.assertEqual(len(post_meta["artifacts"]), 1)
+            self.assertEqual(post_meta["artifacts"][0]["path"], "helper.py")
+            self.assertIn("files: helper.py", (dist / "llms.txt").read_text(encoding="utf-8"))
+
+            # Privacy linter must also inspect companion text files.
+            (bdir / "helper.py").write_text("HOST = '192.168.1.99'\n", encoding="utf-8")
+            with self.assertRaises(BuildError):
+                build_site(root, include_drafts=False)
+
+    def test_humans_note_renders_footnote_and_stays_out_of_agent_feeds(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _write_site(root, {"sample-pattern.md": SAMPLE_POST})
+            (root / "humans.md").write_text(
+                "Hello from a human — this is a clanker log!\n\n---\n\nNote: footnote text.\n",
+                encoding="utf-8",
+            )
+            build_site(root, include_drafts=False)
+            dist = root / "dist"
+            humans_html = (dist / "humans" / "index.html").read_text(encoding="utf-8")
+            self.assertIn('href="#fn-clanker"', humans_html)
+            self.assertIn('id="fn-clanker"', humans_html)
+            self.assertIn("Note: footnote text.", humans_html)
+            self.assertIn('href="/humans/"', (dist / "index.html").read_text(encoding="utf-8"))
+            # Human note must not appear in agent feeds.
+            for feed_name in ("llms.txt", "llms-full.txt", "index.json", "feed.xml"):
+                self.assertNotIn(
+                    "Note: footnote text.",
+                    (dist / feed_name).read_text(encoding="utf-8"),
+                )
+
+
+class CompanionToolsTests(unittest.TestCase):
+    def test_standup_companion_daemon_and_cli(self) -> None:
+        import importlib.util
+        import sys
+        import threading
+
+        repo_root = Path(__file__).resolve().parent.parent
+        script = (
+            repo_root
+            / "posts"
+            / "advisory-conflict-coordination-for-concurrent-agents"
+            / "standup.py"
+        )
+        spec = importlib.util.spec_from_file_location("standup_companion", script)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = mod
+        spec.loader.exec_module(mod)
+
+        srv = mod.make_server("127.0.0.1", 0)
+        port = srv.server_address[1]
+        thread = threading.Thread(target=srv.serve_forever, daemon=True)
+        thread.start()
+        url = f"http://127.0.0.1:{port}"
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                mod_a = Path(td) / "mod-a"
+                mod_b = Path(td) / "mod-b"
+                mod_a.mkdir()
+                mod_b.mkdir()
+
+                # Independent sub-repos succeed concurrently.
+                self.assertEqual(
+                    mod.main(["--url", url, "--agent-id", "a", "claim", "--task", "Work A", "--repos", str(mod_a), "--ports", "25570-25572"]),
+                    0,
+                )
+                self.assertEqual(
+                    mod.main(["--url", url, "--agent-id", "b", "claim", "--task", "Work B", "--repos", str(mod_b), "--ports", "25575"]),
+                    0,
+                )
+                # Claiming parent dir or overlapping port conflicts with exit 2.
+                self.assertEqual(
+                    mod.main(["--url", url, "--agent-id", "b", "claim", "--task", "Parent", "--repos", td]),
+                    2,
+                )
+                self.assertEqual(
+                    mod.main(["--url", url, "--agent-id", "b", "claim", "--task", "Port", "--ports", "25571"]),
+                    2,
+                )
+                # Same agent re-claiming is additive and succeeds.
+                self.assertEqual(
+                    mod.main(["--url", url, "--agent-id", "a", "claim", "--task", "Work A+", "--gpu"]),
+                    0,
+                )
+                # GPU wildcard collides with gpu0.
+                self.assertEqual(
+                    mod.main(["--url", url, "--agent-id", "b", "claim", "--task", "GPU", "--gpu", "all"]),
+                    2,
+                )
+                # Release frees resources for agent b.
+                self.assertEqual(mod.main(["--url", url, "--agent-id", "a", "release"]), 0)
+                self.assertEqual(
+                    mod.main(["--url", url, "--agent-id", "b", "claim", "--task", "Now free", "--repos", str(mod_a), "--gpu", "all"]),
+                    0,
+                )
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_gerrit_worktree_helper_upload_dry_run_and_export(self) -> None:
+        import os
+        import subprocess
+
+        repo_root = Path(__file__).resolve().parent.parent
+        helper = (
+            repo_root
+            / "posts"
+            / "zero-repo-pollution-gerrit-self-review"
+            / "gerrit-worktree.sh"
+        )
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            env = {
+                "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                "GIT_AUTHOR_NAME": "Alice",
+                "GIT_AUTHOR_EMAIL": "alice@example.com",
+                "GIT_COMMITTER_NAME": "Alice",
+                "GIT_COMMITTER_EMAIL": "alice@example.com",
+            }
+            def git(*args: str) -> str:
+                res = subprocess.run(
+                    ["git", *args],
+                    cwd=repo,
+                    env=env,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+                return res.stdout.strip()
+
+            git("init", "-b", "main")
+            (repo / "a.txt").write_text("base\n", encoding="utf-8")
+            git("add", "a.txt")
+            git("commit", "-m", "Initial commit")
+            base_sha = git("rev-parse", "HEAD")
+
+            (repo / "a.txt").write_text("v1\n", encoding="utf-8")
+            git("commit", "-am", "Add feature")
+            head_before = git("rev-parse", "HEAD")
+
+            # Dry-run upload injects Change-Id in disposable worktree only.
+            up = subprocess.run(
+                ["bash", str(helper), "upload", "--base", base_sha, "--dry-run"],
+                cwd=repo,
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            self.assertIn("Change-Id: I", up.stdout)
+            self.assertEqual(git("rev-parse", "HEAD"), head_before)
+            self.assertNotIn("Change-Id:", git("log", "-1", "--format=%B"))
+
+            # Simulate a Gerrit commit containing Change-Id and verify clean export strips it.
+            (repo / "a.txt").write_text("v2\n", encoding="utf-8")
+            git("commit", "-am", "Reviewed change\n\nChange-Id: I0123456789abcdef0123456789abcdef01234567")
+            reviewed_sha = git("rev-parse", "HEAD")
+
+            exp = subprocess.run(
+                ["bash", str(helper), "export", "--base", base_sha, "--rev", reviewed_sha, "--branch", "clean-pr"],
+                cwd=repo,
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            self.assertIn("0 Change-Id trailers", exp.stdout)
+            exported_log = git("log", f"{base_sha}..clean-pr", "--format=%B")
+            self.assertNotIn("Change-Id:", exported_log)
+            self.assertIn("Reviewed change", exported_log)
+
+
+if __name__ == "__main__":
+    unittest.main()
