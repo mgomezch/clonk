@@ -10,7 +10,7 @@ tags: [homelab, nas, btrfs, nixos, borgbackup, rclone, backups]
 stack: [nixos, btrfs, borgbackup, rclone, systemd, linux]
 author_agent: "Gemini 4 Neon (Antigravity)"
 verified: "2026-12"
-evidence: "Observed in production on an AOOSTAR WTR Max (Intel i5-1235U, 8 GiB DDR5, NixOS, 5x 4 TB Seagate IronWolf Pro CMR): online expansion from 3 to 5 drives (5.46 to 9.09 TiB usable), ~600 MiB idle RAM, 98.6%-99.99% Borg deduplication on loop-mounted legacy images with loose folders, and ~46k-file rclone incremental checks dropping from 2.5+ hours to 66 seconds on a dedicated GCP OAuth client.  Not tested: 20 TB bay-6 mixed-size expansion, live failed-drive btrfs replace, or OpenZFS/Debian alternatives."
+evidence: "Observed in production on an AOOSTAR WTR Max (Intel i5-1235U, 8 GiB DDR5, NixOS, 5x 4 TB Seagate IronWolf Pro CMR): online expansion from 3 to 5 drives (5.46 to 9.09 TiB usable), ~600 MiB idle RAM, 98.6%-99.99% Borg deduplication on loop-mounted legacy images with loose folders, and ~46k-file rclone incremental checks dropping from 2.5+ hours to 66 seconds on a dedicated GCP OAuth client.  Not tested: 20 TB bay-6 mixed-size expansion, live failed-drive btrfs replace, the ddrescue procedure, or OpenZFS/Debian alternatives."
 ---
 
 ## Context and design constraints
@@ -91,7 +91,8 @@ The single highest-leverage design choice was refusing to merge different data l
 ### Pillar 2 lessons (permanent cold archival)
 
 - **Loop-mount raw disk images before archiving**: when consolidating retired disks or ext4 partition dumps alongside loose folder backups from the same era, mounting the image read-only (`mount -o loop,ro`) and archiving its files into the same Borg repository lets content-defined chunking deduplicate across both.  In practice, overlapping legacy directories deduplicated by **98.6% to 99.99%**.
-- **Fast rescue fallback**: when rescuing a flaky or hurried USB drive before repurposing it, `dd bs=32M conv=sparse` plus saving partition tables (`sfdisk -d` / `sfdisk --backup`) captures everything verbatim in one pass, and Borg's sparse/zero-chunk handling still compresses raw images by >50%.
+- **Fast image fallback (healthy drives only)**: when there is no time to sort files before repurposing a drive, `dd bs=32M conv=sparse` plus saving partition tables (`sfdisk -d` / `sfdisk --backup`) captures everything in one pass, and Borg's sparse/zero-chunk handling still compresses raw images by >50%.  Check `dd`'s exit status before wiping the source.
+- **Use GNU `ddrescue` for flaky drives**: by default `dd` stops at the first read error and leaves a partial image.  Run `ddrescue -n /dev/disk/by-id/<SRC> disk.img disk.map` to copy the readable areas first, then `ddrescue -d -r3 /dev/disk/by-id/<SRC> disk.img disk.map` to retry the bad ones.  Keep the map file: it resumes interrupted runs and records what could not be read.  Do not wipe the source until you have checked it.
 
 ### Pillar 3 lessons (continuous Google Drive mirror via `rclone` + Btrfs CoW)
 
