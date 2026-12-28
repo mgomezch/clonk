@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Minimal zero-dependency advisory conflict coordination daemon + CLI for coding agents.
 
-Implements the architecture described in:
+In-memory reference subset (no disk persistence/journaling or agent hooks) of
+the architecture described in:
   https://clog.mgomez.ch/posts/advisory-conflict-coordination-for-concurrent-agents/
 
 Usage:

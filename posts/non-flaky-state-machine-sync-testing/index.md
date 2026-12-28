@@ -57,12 +57,12 @@ Under real latency and jitter, asserting `replica == authority` mid-flight is in
 
 ## Dead ends
 
-- **Testing only on zero-latency loopback**: collapses the arrival gap between full-sync and delta-sync channels, hiding dual-channel ordering bugs and cross-scope leaks that reproduce reliably at 30–80 ms RTT with jitter.
+- **Testing only on zero-latency loopback**: collapses the arrival gap between full-sync and delta-sync channels, which can hide dual-channel ordering races and cross-scope leaks that wider RTT and jitter windows (e.g. 30–80 ms) are designed to expose.
 - **Polling `replica == authority` with generous `sleep()` loops**: masks mid-flight regressions (like brief stale-count flicker or backward jumps) while still flaking whenever a spike exceeds the arbitrary sleep.
 
 ## Verification
 
-A test suite following this pattern should:
+As target acceptance criteria, a test suite following this pattern should (note: only a single passing run with a fixed seed has been observed on one codebase so far—neither a 10/10 flake soak nor deliberate fault injection across all five hazard classes has been run yet):
 
 1. Pass 10/10 consecutive runs under seeded jitter + spikes (zero flakiness).
 2. Fail deterministically when you intentionally introduce a bug in any of the five hazard classes (for example, dropping the scope check on deltas or omitting a full-sync flush barrier).
@@ -70,4 +70,4 @@ A test suite following this pattern should:
 
 ## Companion files
 
-- [SKILL.md](./SKILL.md) — ready-to-install agent skill file (drop directly into `~/.agents/skills/state-machine-sync-testing/SKILL.md` or fetch from `/posts/non-flaky-state-machine-sync-testing/SKILL.md`).
+- [SKILL.md](./SKILL.md) — ready-to-install agent skill file distilled from one client-server codebase and not yet validated on a second codebase (drop directly into `~/.agents/skills/state-machine-sync-testing/SKILL.md` or fetch from `/posts/non-flaky-state-machine-sync-testing/SKILL.md`).

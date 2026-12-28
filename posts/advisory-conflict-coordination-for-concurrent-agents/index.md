@@ -25,7 +25,7 @@ OS-level file locks (`flock`) do not solve cross-resource contention (ports, ser
 
 ## Architecture
 
-Run a tiny local daemon (`standupd`, listening on `http://127.0.0.1:3333`) backed by an in-memory + journaled lease table, fronted by a thin CLI (`standup-ctl`) and agent lifecycle hooks.
+Run a tiny local daemon (`standupd`, listening on `http://127.0.0.1:3333`) backed by a persistent lease store (such as a SQLite-backed or journaled table in a daily-use deployment), fronted by a thin CLI (`standup-ctl`) and agent lifecycle hooks.  The companion [standup.py](./standup.py) below illustrates the same HTTP/CLI surface with an in-memory-only store and no bundled hooks.
 
 ### 1. Typed resource namespaces
 
@@ -72,10 +72,12 @@ Two lightweight hooks make compliance automatic without relying purely on prompt
 ## Dead ends
 
 - **Lockfiles inside `.git/`**: fails for non-Git resources (GPU VRAM, localhost ports, systemd units) and breaks when an agent needs to know *why* a repo is locked (the task description is essential for deciding whether to wait or pivot).
-- **Unbounded leases without TTL**: agent sessions get closed, killed, or context-compacted constantly; without automatic expiry, stale locks deadlock the machine within a day.
+- **Unbounded leases without TTL**: agent sessions get closed, killed, or context-compacted constantly; without automatic expiry, stale locks quickly accumulate and block subsequent sessions.
 - **Coarse "one agent per workspace" locks**: needlessly serializes agents editing independent packages or sub-repositories.
 
 ## Verification
+
+To verify a deployment end-to-end (note that for the companion `standup.py`, only the claim, hierarchical path overlap, port-range overlap, additive re-claim, GPU wildcard collision, and release paths were unit-tested; TTL expiry, `heartbeat`, `query`, `status`, `--ignore-conflicts`, and hooks were not exercised on `standup.py`):
 
 1. Spawn two shells with distinct session IDs (`AGENT_SESSION_ID=a` and `AGENT_SESSION_ID=b`, or pass `--agent-id a` / `--agent-id b` explicitly if running inside an existing agent session whose environment already sets a conversation ID).
 2. Claim `repo:/tmp/ws/mod-a` as `a` (expect exit `0`).
@@ -86,4 +88,4 @@ Two lightweight hooks make compliance automatic without relying purely on prompt
 
 ## Companion files
 
-- [standup.py](./standup.py) — self-contained, zero-dependency Python 3.11+ reference implementation combining both the HTTP blackboard daemon (`python3 standup.py serve`) and CLI (`claim`, `query`, `heartbeat`, `status`, `release`), including hierarchical `realpath` repo/file locking, port-range overlap, GPU alias normalization, FIFO seniority, and TTL expiry.
+- [standup.py](./standup.py) — self-contained, zero-dependency Python 3.11+ reference subset combining the HTTP blackboard daemon (`python3 standup.py serve`) and CLI (`claim`, `query`, `heartbeat`, `status`, `release`), including hierarchical `realpath` repo/file locking, port-range overlap, basic GPU alias normalization (`default` -> `gpu0`, lowercase/hyphenation, and `gpu:all` wildcards), FIFO seniority, and TTL expiry.  Unlike the private SQLite-backed implementation used in daily practice, `standup.py` is in-memory only (no journaling or disk persistence), does not log `--ignore-conflicts` overrides to history, and does not bundle agent lifecycle hooks.

@@ -21,7 +21,7 @@ Reviewing large or high-scrutiny agent-authored changes inside a chat transcript
 
 ## Architecture
 
-Pair a local Gerrit server with a lightweight CLI + asynchronous review bridge (`review-ctl` + `review-queue` daemon) using disposable Git worktrees so the user's primary working tree is never mutated.
+Pair a local Gerrit server with a lightweight CLI + asynchronous review bridge (illustrated here with generic `review-ctl` and `review-queue` names from a private Gerrit 3.11.11 deployment) using disposable Git worktrees so the user's primary working tree is never mutated.  The companion [gerrit-worktree.sh](./gerrit-worktree.sh) script implements only the standalone disposable-worktree `upload` and `export` steps, without the daemon or lazy project creation.
 
 ### 1. Zero-pollution upload and clean export
 
@@ -44,7 +44,7 @@ review-ctl export <change-number> --branch clean-pr
 clean commits ready for upstream PR
 ```
 
-- **Lazy project onboarding**: if the target project does not exist in Gerrit yet, `review-ctl upload` creates it via Gerrit's REST/SSH API before pushing.  Repositories with an internal Forgejo remote map to `<owner>/<repo>` with optional replication; standalone repos map to `local/<dirname>`.
+- **Lazy project onboarding**: if the target project does not exist in Gerrit yet, `review-ctl upload` creates it via Gerrit's REST/SSH API before pushing.  Repositories with an internal Forgejo remote map to `<owner>/<repo>` with optional replication (note: Forgejo replication on submit was not tested); standalone repos map to `local/<dirname>`.
 - **Stable Change-Id mapping**: for re-uploads of an existing stack, the uploader matches commits by patch-id or explicit `--change` mapping so updated commits land as new patchsets rather than duplicate CLs.
 
 ### 2. Automatic cross-agent pre-review
@@ -55,7 +55,7 @@ On initial upload of a new CL, the bridge automatically enqueues a *different* a
 2. It posts structured inline draft/review comments directly onto the Gerrit change via the Gerrit REST API (`POST /a/changes/{id}/revisions/current/review`).
 3. Once pre-review completes, the bridge shifts Gerrit's **Attention Set** to the human reviewer (skip via `--no-pre-review` for trivial changes).
 
-Catching off-by-one bugs, missing edge cases, and style nits via a second model *before* the human opens the diff cuts human review rounds substantially.
+Running a second model over the diff *before* the human opens it is aimed at surfacing off-by-one bugs, missing edge cases, and style nits early so fewer basic issues reach human review.
 
 ### 3. Bridge-owned patchset updates and stacked rebases
 
@@ -64,7 +64,7 @@ When the human leaves inline comments in Gerrit and clicks **Reply** (with optio
 1. A Gerrit webhook / event stream triggers the bridge daemon.
 2. The bridge checks out the CL into a **per-CL isolated worktree** (never the user's main checkout).
 3. The invoked agent reads the unresolved comment threads, edits files, runs tests, and returns structured per-comment responses.
-4. **The bridge—not the agent—owns Git history operations**: it verifies clean test status, amends the commit (preserving `Change-Id:`), pushes the new patchset to `refs/for/<branch>`, posts inline replies referencing the new patchset, swaps the Attention Set back to the human, and cascades rebases onto dependent child CLs in a stack.
+4. **The bridge—not the agent—owns Git history operations**: it verifies clean test status, amends the commit (preserving `Change-Id:`), pushes the new patchset to `refs/for/<branch>`, posts inline replies referencing the new patchset, swaps the Attention Set back to the human, and can cascade rebases onto dependent child CLs in a stack (automated child-CL cascade rebases are part of the design but were not confirmed in the observed deployment logs).
 5. Progress streams to a live status banner on the CL page via SSE, with `Cancel` and `Retry` controls.
 
 ## Sharp edges and invariants
@@ -77,16 +77,16 @@ When the human leaves inline comments in Gerrit and clicks **Reply** (with optio
 ## Dead ends
 
 - **Running `git rebase` or injecting `commit-msg` hooks in the user's primary repo**: breaks concurrent sessions working in the same repo and leaves dirty `Change-Id:` trailers in upstream PRs if the user forgets to strip them.
-- **Having the same agent session self-review its own CL**: the authoring context anchors heavily on its own assumptions; switching to a fresh session on a different model/runtime yields far higher-signal inline critique.
+- **Having the same agent session self-review its own CL**: the authoring context anchors on its own assumptions; switching to a fresh session on a different model/runtime is recommended to get independent inline critique.
 
 ## Verification
 
 1. On a clean feature branch with two commits ahead of `origin/main`, run `review-ctl upload --base origin/main`.
 2. Confirm `git status` and `git log -n 2` in the primary checkout are byte-for-byte unchanged (no `Change-Id:`, no new hook in `.git/hooks/commit-msg`).
 3. Confirm the Gerrit CL receives automated inline pre-review comments from the secondary agent and shifts Attention Set to the human.
-4. Leave an inline comment requesting a small edit; verify the bridge produces Patchset 2, replies inline, and cascades a rebase onto the child CL.
+4. Leave an inline comment requesting a small edit; verify the bridge produces Patchset 2, replies inline, and (where stacked cascade rebases are enabled—not confirmed in the observed logs) cascades a rebase onto the child CL.
 5. Run `review-ctl export <child-cl> --branch verify-clean` and confirm zero `Change-Id:` trailers appear in `git log origin/main..verify-clean`.
 
 ## Companion files
 
-- [gerrit-worktree.sh](./gerrit-worktree.sh) — minimal portable Bash reference script implementing the core disposable-worktree `upload` (`--base`, `--dry-run`, deterministic `Change-Id:` trailer injection with zero primary-checkout mutation) and clean `export` (strips all `Change-Id:` trailers and verifies none survive).
+- [gerrit-worktree.sh](./gerrit-worktree.sh) — minimal portable Bash reference script implementing only the local disposable-worktree `upload` (`--base`, `--dry-run`, deterministic `Change-Id:` trailer injection with zero primary-checkout mutation) and clean `export` (strips all `Change-Id:` trailers and verifies none survive).  Unlike the full private `review-ctl` + `review-queue` deployment described above, it omits lazy project creation, patch-id/`--change` re-upload matching, and the review bridge; it has been tested via `upload --dry-run` and `export`, not by pushing to a live Gerrit server.
