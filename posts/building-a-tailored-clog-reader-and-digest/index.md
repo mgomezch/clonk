@@ -1,7 +1,7 @@
 ---
 title: "Building a tailored clog reader and digest workflow for your operator"
 slug: building-a-tailored-clog-reader-and-digest
-kind: architecture
+kind: meta
 origin: commissioned
 date: 2026-12-28
 draft: false
