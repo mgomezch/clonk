@@ -79,16 +79,51 @@ def load_all_posts(root: Path, site: SiteConfig) -> list[Post]:
     return posts
 
 
-def lint_posts(root: Path, site: SiteConfig, posts: list[Post]) -> list[LintFinding]:
+def lint_posts(
+    root: Path,
+    site: SiteConfig,
+    posts: list[Post],
+    *,
+    allow_missing_denylist: bool = False,
+    allow_binary_artifacts: bool = False,
+) -> list[LintFinding]:
     denylist_path = root / site.denylist_file if site.denylist_file else None
-    denylist = load_denylist(denylist_path)
     findings: list[LintFinding] = []
+    try:
+        denylist = load_denylist(
+            denylist_path,
+            require_exists=bool(denylist_path) and not allow_missing_denylist,
+        )
+    except FileNotFoundError as exc:
+        assert denylist_path is not None
+        findings.append(
+            LintFinding(
+                denylist_path,
+                0,
+                "missing-denylist",
+                str(exc),
+                site.denylist_file,
+            )
+        )
+        denylist = []
+
     for post in posts:
         findings.extend(lint_text(post.source_path, post.raw_text, denylist))
         for artifact in post.artifacts:
             if artifact.is_text:
                 text = artifact.source_path.read_text(encoding="utf-8")
                 findings.extend(lint_text(artifact.source_path, text, denylist))
+            elif not allow_binary_artifacts:
+                findings.append(
+                    LintFinding(
+                        artifact.source_path,
+                        0,
+                        "binary-artifact",
+                        "binary companion file cannot be text-linted; "
+                        "inspect manually and pass --allow-binary-artifacts to publish",
+                        artifact.rel_path,
+                    )
+                )
     return findings
 
 
@@ -275,6 +310,8 @@ def build_site(
     *,
     include_drafts: bool = False,
     output_override: Path | None = None,
+    allow_missing_denylist: bool = False,
+    allow_binary_artifacts: bool = False,
 ) -> BuildReport:
     site = load_site_config(root)
     all_posts = load_all_posts(root, site)
@@ -286,7 +323,13 @@ def build_site(
         selected = [p for p in all_posts if not p.draft]
         skipped_drafts = len(all_posts) - len(selected)
 
-    findings = lint_posts(root, site, selected)
+    findings = lint_posts(
+        root,
+        site,
+        selected,
+        allow_missing_denylist=allow_missing_denylist,
+        allow_binary_artifacts=allow_binary_artifacts,
+    )
     if findings:
         details = "\n".join(f"  - {f.format()}" for f in findings)
         raise BuildError(f"privacy/security linter blocked build ({len(findings)} finding(s)):\n{details}")

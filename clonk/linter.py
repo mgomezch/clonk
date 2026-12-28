@@ -81,11 +81,12 @@ BUILTIN_RULES: tuple[_RegexRule, ...] = (
         rule_id="api-token",
         pattern=re.compile(
             r"(?:"
-            r"\bgh[po]_[A-Za-z0-9]{20,}\b|"
+            r"\bgh[pousr]_[A-Za-z0-9]{20,}\b|"
             r"\bgithub_pat_[A-Za-z0-9_]{20,}\b|"
             r"\bAKIA[0-9A-Z]{16}\b|"
             r"\bAIza[0-9A-Za-z_-]{35}\b|"
-            r"\bsk-[A-Za-z0-9]{20,}\b|"
+            r"\bsk-(?:[A-Za-z0-9_-]{20,})\b|"
+            r"\bsk_(?:live|test)_[A-Za-z0-9]{20,}\b|"
             r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b|"
             r"\bBearer\s+[A-Za-z0-9._-]{24,}\b"
             r")"
@@ -100,7 +101,7 @@ BUILTIN_RULES: tuple[_RegexRule, ...] = (
             r"10\.(?:\d{1,3}\.){2}\d{1,3}|"
             r"172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|"
             r"192\.168\.\d{1,3}\.\d{1,3}"
-            r")(?![0-9.])"
+            r")(?![0-9]|\.[0-9])"
         ),
         message=(
             "RFC 1918 private IPv4 detected; use RFC 5737 documentation IPs "
@@ -110,14 +111,16 @@ BUILTIN_RULES: tuple[_RegexRule, ...] = (
     _RegexRule(
         rule_id="internal-tld",
         pattern=re.compile(
-            r"(?<![.\w-])[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.(?:local|lan|home\.arpa)\b",
+            r"(?<![./\w-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:local|lan|home\.arpa)\b",
             re.IGNORECASE,
         ),
         message="local network TLD detected; use example.internal instead",
     ),
 )
 
-HOME_PATH_RE = re.compile(r"(?:/home|/Users)/([A-Za-z0-9._-]+)/")
+HOME_PATH_RE = re.compile(
+    r"(?<![A-Za-z0-9._-])(?:/home|/Users)/([A-Za-z0-9._-]+)(?=$|[/:\s`'\"(),;>])"
+)
 EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b")
 
 
@@ -128,9 +131,23 @@ class DenylistEntry:
     label: str
 
 
-def load_denylist(path: Path | None) -> list[DenylistEntry]:
-    """Load local denylist rules from a gitignored plain-text file."""
-    if path is None or not path.exists():
+def load_denylist(
+    path: Path | None, *, require_exists: bool = False
+) -> list[DenylistEntry]:
+    """Load local denylist rules from a gitignored plain-text file.
+
+    When ``require_exists`` is True and ``path`` is configured but absent,
+    raises ``FileNotFoundError`` so a missing local denylist fails closed
+    instead of silently disabling that layer.
+    """
+    if path is None:
+        return []
+    if not path.exists():
+        if require_exists:
+            raise FileNotFoundError(
+                f"configured denylist file not found: {path} "
+                "(create it from .clonk-denylist.example or pass --allow-missing-denylist)"
+            )
         return []
     entries: list[DenylistEntry] = []
     for idx, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):

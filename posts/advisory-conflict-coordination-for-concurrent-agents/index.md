@@ -76,7 +76,7 @@ Two lightweight hooks make compliance automatic without relying purely on prompt
 
 ## Verification
 
-1. Spawn two shells with distinct session IDs (`AGENT_ID=a` and `AGENT_ID=b`).
+1. Spawn two shells with distinct session IDs (`AGENT_SESSION_ID=a` and `AGENT_SESSION_ID=b`, or pass `--agent-id a` / `--agent-id b` explicitly if running inside an existing agent session whose environment already sets a conversation ID).
 2. Claim `repo:/tmp/ws/mod-a` as `a` (expect exit `0`).
 3. Claim `repo:/tmp/ws/mod-b` as `b` (expect exit `0` — independent sub-repos run concurrently).
 4. Claim `repo:/tmp/ws` or `file:/tmp/ws/mod-a/src/lib.rs` as `b` (expect exit `2` with `a`'s task and remaining TTL).

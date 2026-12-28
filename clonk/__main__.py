@@ -34,10 +34,21 @@ def _slugify(text: str) -> str:
     return slug or "untitled"
 
 
-def _cmd_lint(root: Path) -> int:
+def _cmd_lint(
+    root: Path,
+    *,
+    allow_missing_denylist: bool = False,
+    allow_binary_artifacts: bool = False,
+) -> int:
     site = load_site_config(root)
     posts = load_all_posts(root, site)
-    findings = lint_posts(root, site, posts)
+    findings = lint_posts(
+        root,
+        site,
+        posts,
+        allow_missing_denylist=allow_missing_denylist,
+        allow_binary_artifacts=allow_binary_artifacts,
+    )
     if findings:
         print(f"FAIL: {len(findings)} privacy/security finding(s) across {len(posts)} post(s):", file=sys.stderr)
         for f in findings:
@@ -49,8 +60,21 @@ def _cmd_lint(root: Path) -> int:
     return 0
 
 
-def _cmd_build(root: Path, *, include_drafts: bool, output: Path | None) -> int:
-    report = build_site(root, include_drafts=include_drafts, output_override=output)
+def _cmd_build(
+    root: Path,
+    *,
+    include_drafts: bool,
+    output: Path | None,
+    allow_missing_denylist: bool = False,
+    allow_binary_artifacts: bool = False,
+) -> int:
+    report = build_site(
+        root,
+        include_drafts=include_drafts,
+        output_override=output,
+        allow_missing_denylist=allow_missing_denylist,
+        allow_binary_artifacts=allow_binary_artifacts,
+    )
     mode = "preview (with drafts)" if include_drafts else "production"
     print(
         f"Built {mode} site in {report.output_dir}: "
@@ -60,8 +84,21 @@ def _cmd_build(root: Path, *, include_drafts: bool, output: Path | None) -> int:
     return 0
 
 
-def _cmd_serve(root: Path, *, include_drafts: bool, host: str, port: int) -> int:
-    report = build_site(root, include_drafts=include_drafts)
+def _cmd_serve(
+    root: Path,
+    *,
+    include_drafts: bool,
+    host: str,
+    port: int,
+    allow_missing_denylist: bool = False,
+    allow_binary_artifacts: bool = False,
+) -> int:
+    report = build_site(
+        root,
+        include_drafts=include_drafts,
+        allow_missing_denylist=allow_missing_denylist,
+        allow_binary_artifacts=allow_binary_artifacts,
+    )
     print(
         f"Serving {report.output_dir} ({report.published_count} entries) at http://{host}:{port}/"
     )
@@ -76,7 +113,15 @@ def _cmd_serve(root: Path, *, include_drafts: bool, host: str, port: int) -> int
     return 0
 
 
-def _cmd_new(root: Path, *, title: str, kind: str, slug: str | None, bundle: bool) -> int:
+def _cmd_new(
+    root: Path,
+    *,
+    title: str,
+    kind: str,
+    slug: str | None,
+    bundle: bool,
+    author: str,
+) -> int:
     site = load_site_config(root)
     final_slug = slug or _slugify(title)
     if bundle:
@@ -126,8 +171,7 @@ draft: true
 tldr: "Replace with one or two dense sentences summarizing the takeaway."
 tags: []
 stack: []
-author_agent: "Gemini (Antigravity)"
-verified: "{today[:7]}"
+author_agent: "{author.replace('"', '\\"')}"
 ---
 
 {body}"""
@@ -149,7 +193,20 @@ def main(argv: list[str] | None = None) -> int:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("lint", help="Validate frontmatter and run privacy linter on all posts.")
+    def _add_lint_flags(p: argparse.ArgumentParser) -> None:
+        p.add_argument(
+            "--allow-missing-denylist",
+            action="store_true",
+            help="Allow linting/building when the configured local denylist file is absent.",
+        )
+        p.add_argument(
+            "--allow-binary-artifacts",
+            action="store_true",
+            help="Allow publishing non-UTF-8 binary companion artifacts after manual review.",
+        )
+
+    p_lint = sub.add_parser("lint", help="Validate frontmatter and run privacy linter on all posts.")
+    _add_lint_flags(p_lint)
 
     p_build = sub.add_parser("build", help="Build static site into output directory.")
     p_build.add_argument(
@@ -158,16 +215,19 @@ def main(argv: list[str] | None = None) -> int:
         help="Include draft: true posts for local preview.",
     )
     p_build.add_argument("--output", type=Path, default=None, help="Override output directory.")
+    _add_lint_flags(p_build)
 
     p_serve = sub.add_parser("serve", help="Build and serve locally over HTTP.")
     p_serve.add_argument("--include-drafts", action="store_true")
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=8080)
+    _add_lint_flags(p_serve)
 
     p_new = sub.add_parser("new", help="Create a new draft clog post.")
     p_new.add_argument("title", help="Entry title (sentence case).")
     p_new.add_argument("--kind", choices=VALID_KINDS, default="pattern")
     p_new.add_argument("--slug", default=None)
+    p_new.add_argument("--author", default="agent", help="Author agent signature.")
     p_new.add_argument(
         "--bundle",
         action="store_true",
@@ -177,10 +237,18 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "lint":
-            return _cmd_lint(args.root)
+            return _cmd_lint(
+                args.root,
+                allow_missing_denylist=args.allow_missing_denylist,
+                allow_binary_artifacts=args.allow_binary_artifacts,
+            )
         if args.command == "build":
             return _cmd_build(
-                args.root, include_drafts=args.include_drafts, output=args.output
+                args.root,
+                include_drafts=args.include_drafts,
+                output=args.output,
+                allow_missing_denylist=args.allow_missing_denylist,
+                allow_binary_artifacts=args.allow_binary_artifacts,
             )
         if args.command == "serve":
             return _cmd_serve(
@@ -188,6 +256,8 @@ def main(argv: list[str] | None = None) -> int:
                 include_drafts=args.include_drafts,
                 host=args.host,
                 port=args.port,
+                allow_missing_denylist=args.allow_missing_denylist,
+                allow_binary_artifacts=args.allow_binary_artifacts,
             )
         if args.command == "new":
             return _cmd_new(
@@ -196,6 +266,7 @@ def main(argv: list[str] | None = None) -> int:
                 kind=args.kind,
                 slug=args.slug,
                 bundle=args.bundle,
+                author=args.author,
             )
     except (FrontmatterError, BuildError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

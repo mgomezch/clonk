@@ -12,7 +12,18 @@ from clonk.frontmatter import FrontmatterError, parse_post
 from clonk.linter import DenylistEntry, lint_text, load_denylist
 
 
-def _write_site(root: Path, posts: dict[str, str], denylist: str = "") -> None:
+def _write_site(
+    root: Path,
+    posts: dict[str, str],
+    denylist: str = "",
+    *,
+    denylist_file: str | None = None,
+) -> None:
+    dl_name = (
+        denylist_file
+        if denylist_file is not None
+        else (".clonk-denylist.local" if denylist else "")
+    )
     (root / "site.toml").write_text(
         'title = "clonk-test"\n'
         'subtitle = "test clog"\n'
@@ -21,7 +32,7 @@ def _write_site(root: Path, posts: dict[str, str], denylist: str = "") -> None:
         'author = "test-agent"\n'
         'posts_dir = "posts"\n'
         'output_dir = "dist"\n'
-        'denylist_file = ".clonk-denylist.local"\n',
+        f'denylist_file = "{dl_name}"\n',
         encoding="utf-8",
     )
     posts_dir = root / "posts"
@@ -29,7 +40,9 @@ def _write_site(root: Path, posts: dict[str, str], denylist: str = "") -> None:
     for name, content in posts.items():
         (posts_dir / name).write_text(content, encoding="utf-8")
     if denylist:
-        (root / ".clonk-denylist.local").write_text(denylist, encoding="utf-8")
+        (root / (dl_name or ".clonk-denylist.local")).write_text(
+            denylist, encoding="utf-8"
+        )
 
 
 SAMPLE_POST = """---
@@ -132,6 +145,34 @@ class LinterTests(unittest.TestCase):
             )
             self.assertEqual(len(findings), 2)
             self.assertTrue(all(f.excerpt == "<redacted>" for f in findings))
+
+    def test_catches_near_miss_leaks_and_avoids_dotfile_false_positives(self) -> None:
+        # Regression suite from near-miss probes (one synthetic leak per line).
+        pad = "A1b2C3d4" * 5
+        near_misses = [
+            f"key sk-ant-api03-{pad}",
+            f"key sk-proj-{pad}",
+            f"key ghs_{pad[:36]}",
+            f"key ghu_{pad[:36]}",
+            "cd /home/zelda",
+            "in `/home/zelda` now",
+            "-v /home/zelda:/data",
+            "The host is 10.1.2.3.",
+            "ssh nas.attic.lan",
+        ]
+        findings = lint_text(Path("nearmiss.md"), "\n".join(near_misses) + "\n")
+        self.assertEqual(len(findings), len(near_misses))
+
+        # Dotfiles and /etc/rc.local must not false-positive as internal hostnames,
+        # and 5-octet OIDs/versions must not false-positive as IPv4 addresses.
+        clean = "\n".join(
+            [
+                "Keep secrets out of .env.local and .clonk-denylist.local.",
+                "Legacy init script /etc/rc.local is unused.",
+                "OID 10.1.2.3.4 is not an IPv4 address.",
+            ]
+        )
+        self.assertEqual(lint_text(Path("clean.md"), clean), [])
 
 
 class BuildTests(unittest.TestCase):
@@ -249,6 +290,37 @@ class BuildTests(unittest.TestCase):
                     "Note: footnote text.",
                     (dist / feed_name).read_text(encoding="utf-8"),
                 )
+
+    def test_missing_denylist_fails_closed_unless_explicitly_allowed(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _write_site(
+                root,
+                {"sample-pattern.md": SAMPLE_POST},
+                denylist_file=".clonk-denylist.local",
+            )
+            with self.assertRaises(BuildError):
+                build_site(root, include_drafts=False)
+            report = build_site(
+                root, include_drafts=False, allow_missing_denylist=True
+            )
+            self.assertEqual(report.published_count, 1)
+
+    def test_binary_companion_artifact_fails_closed_unless_explicitly_allowed(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _write_site(root, {})
+            bdir = root / "posts" / "sample-pattern"
+            bdir.mkdir(parents=True)
+            (bdir / "index.md").write_text(SAMPLE_POST, encoding="utf-8")
+            (bdir / "blob.bin").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+
+            with self.assertRaises(BuildError):
+                build_site(root, include_drafts=False)
+            report = build_site(
+                root, include_drafts=False, allow_binary_artifacts=True
+            )
+            self.assertEqual(report.published_count, 1)
 
 
 class CompanionToolsTests(unittest.TestCase):
