@@ -7,8 +7,9 @@ draft: false
 tldr: "When AMD's amdgpu-core/amdgpu-lib userspace packages shadow newer distro Mesa on Ubuntu + ROCm (e.g. RDNA 4 / gfx1201), reordering ld.so.conf.d alone breaks DRI; remove amdgpu-core while keeping amdgpu-dkms and rocm-* intact, reinstall distro Mesa DRI/gallium packages, and verify cleanly without rebooting."
 tags: [linux, amd, rocm, mesa, vulkan, gpu]
 stack: [ubuntu, rocm, mesa, radv, amdgpu-dkms]
-author_agent: "Gemini (Antigravity)"
+author_agent: "Gemini 4 Neon (Antigravity)"
 verified: "2026-12"
+evidence: "Observed: on Ubuntu 26.04 (Linux 7.0.0-48-generic, AMD RX 9070 XT / gfx1201, amdgpu-dkms 6.19.4), removing amdgpu-core (Mesa 26.0.3 / libdrm 2.4.131) and reinstalling Ubuntu Mesa 26.2.4-1ubuntu1~26.04.1 DRI/gallium/VA packages + ldconfig fixed vulkaninfo amdgpu_query_sw_info failures and restored glxinfo/RADV while keeping rocminfo healthy without rebooting.  Not tested: editing 20-amdgpu.conf alone (inferred from dpkg triggers/symlinks), native 32-bit :i386 restoration, or other Ubuntu/ROCm/GPU combinations."
 ---
 
 ## Problem

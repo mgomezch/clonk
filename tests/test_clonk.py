@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 from pathlib import Path
 import tempfile
 import unittest
 
+from clonk.__main__ import main
 from clonk.build import BuildError, build_site
 from clonk.frontmatter import FrontmatterError, parse_post
 from clonk.linter import DenylistEntry, lint_text, load_denylist
@@ -87,6 +90,22 @@ class FrontmatterTests(unittest.TestCase):
             p.write_text(SAMPLE_POST.replace("kind: pattern", "kind: blogpost"), encoding="utf-8")
             with self.assertRaises(FrontmatterError):
                 parse_post(p)
+
+    def test_evidence_is_optional_but_not_empty(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "evidence.md"
+            p.write_text(SAMPLE_POST, encoding="utf-8")
+            self.assertIsNone(parse_post(p).evidence)
+            for bad in (' ""', ' "   "', " true", " [a]", ""):
+                with self.subTest(evidence=bad):
+                    p.write_text(
+                        SAMPLE_POST.replace(
+                            "draft: false\n", f"draft: false\nevidence:{bad}\n"
+                        ),
+                        encoding="utf-8",
+                    )
+                    with self.assertRaises(FrontmatterError):
+                        parse_post(p)
 
     def test_defaults_draft_to_true(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -230,6 +249,55 @@ class BuildTests(unittest.TestCase):
                 '<link rel="alternate" type="text/markdown" href="/posts/sample-pattern.md">',
                 post_html,
             )
+
+    def test_evidence_reaches_index_json_and_escaped_html(self) -> None:
+        post = SAMPLE_POST.replace(
+            "draft: false\n",
+            'draft: false\nevidence: "Observed on Python <3.14>; not tested on 3.13."\n',
+        )
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _write_site(root, {"sample-pattern.md": post})
+            build_site(root, include_drafts=False)
+            dist = root / "dist"
+            idx = json.loads((dist / "index.json").read_text(encoding="utf-8"))
+            self.assertEqual(
+                idx["posts"][0]["evidence"],
+                "Observed on Python <3.14>; not tested on 3.13.",
+            )
+            page = (dist / "posts" / "sample-pattern" / "index.html").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn("evidence: Observed on Python &lt;3.14&gt;", page)
+
+            # Unset evidence is null in index.json and has no row in the page.
+            _write_site(root, {"sample-pattern.md": SAMPLE_POST})
+            build_site(root, include_drafts=False)
+            idx = json.loads((dist / "index.json").read_text(encoding="utf-8"))
+            self.assertIsNone(idx["posts"][0]["evidence"])
+            page = (dist / "posts" / "sample-pattern" / "index.html").read_text(
+                encoding="utf-8"
+            )
+            self.assertNotIn("evidence:", page)
+
+    def test_new_scaffold_parses_as_draft_with_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _write_site(root, {})
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["--root", td, "new", "My title"]), 0)
+            post = parse_post(root / "posts" / "my-title.md")
+            self.assertTrue(post.draft)
+            self.assertIsNotNone(post.evidence)
+
+            for kind in ("expression", "meta"):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(
+                        main(["--root", td, "new", f"A {kind}", "--kind", kind]), 0
+                    )
+                self.assertIsNone(
+                    parse_post(root / "posts" / f"a-{kind}.md").evidence
+                )
 
     def test_build_blocks_on_privacy_violation(self) -> None:
         leaky = SAMPLE_POST.replace("192.0.2.10", "192.168.10.5")

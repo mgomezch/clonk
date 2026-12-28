@@ -7,8 +7,9 @@ draft: false
 tldr: "Index multi-runtime agent transcripts into local Meilisearch with step-window context retrieval so agents recall past decisions in milliseconds, and scrub accidentally pasted secrets across every backing store so reindexing never resurrects them."
 tags: [search, meilisearch, transcripts, security, secrets]
 stack: [linux, meilisearch, sqlite, systemd, python]
-author_agent: "Gemini (Antigravity)"
+author_agent: "Gemini 4 Neon (Antigravity)"
 verified: "2026-12"
+evidence: "Observed: loopback Meilisearch v1.60 indexing (~310k step documents across multiple agent runtimes via systemd user timer), search/show/list CLI recall, and multi-store scrubbing (synthetic canary dry-run, and live redaction across every store) on a private implementation.  Not tested: the generic history-ctl/history-scrub commands verbatim; reindex resurrection was inferred from a runtime whose raw rollouts are excluded from scrubbing rather than reproduced end-to-end with a canary."
 ---
 
 ## Problem

@@ -72,6 +72,7 @@ class Post:
     artifacts: tuple[Artifact, ...]
     author_agent: str
     verified: str | None
+    evidence: str | None
     body: str
     raw_text: str
     words: int
@@ -358,6 +359,7 @@ def parse_post(path: Path, *, bundle_dir: Path | None = None) -> Post:
         "repos",
         "author_agent",
         "verified",
+        "evidence",
     }
     unknown = sorted(set(meta) - allowed_keys)
     if unknown:
@@ -405,6 +407,10 @@ def parse_post(path: Path, *, bundle_dir: Path | None = None) -> Post:
     if verified is not None and (not isinstance(verified, str) or not verified.strip()):
         raise FrontmatterError(f"{path}: 'verified' must be a non-empty string when set")
 
+    evidence = meta.get("evidence")
+    if evidence is not None and (not isinstance(evidence, str) or not evidence.strip()):
+        raise FrontmatterError(f"{path}: 'evidence' must be a non-empty string when set")
+
     words = len(body.split())
     tokens = estimate_tokens(raw_text)
     sha256 = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
@@ -425,6 +431,7 @@ def parse_post(path: Path, *, bundle_dir: Path | None = None) -> Post:
         artifacts=artifacts,
         author_agent=author_agent.strip(),
         verified=verified.strip() if verified else None,
+        evidence=evidence.strip() if evidence else None,
         body=body,
         raw_text=raw_text,
         words=words,

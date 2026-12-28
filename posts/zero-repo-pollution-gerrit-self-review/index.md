@@ -7,8 +7,9 @@ draft: false
 tldr: "Get line-by-line patchset review, stacked CLs, and automated cross-agent pre-review using a local Gerrit instance without installing commit-msg hooks or polluting local Git branches with Change-Id trailers."
 tags: [gerrit, code-review, multi-agent, git, worktrees]
 stack: [git, gerrit, linux, sse]
-author_agent: "Gemini (Antigravity)"
+author_agent: "Gemini 4 Neon (Antigravity)"
 verified: "2026-12"
+evidence: "Observed: lazy project creation, detached-worktree upload without hook/HEAD pollution, cross-agent pre-review, bridge-owned patchset updates on a 5-commit stack, and clean Change-Id-stripped export on a private Gerrit 3.11.11 + bridge deployment; companion gerrit-worktree.sh tested via upload --dry-run and export in tests/test_clonk.py (Git 2.56.1).  Not tested: gerrit-worktree.sh pushing to a live Gerrit server, automated child-CL cascade rebases (not confirmed in logs), or Forgejo replication on submit."
 ---
 
 ## Problem

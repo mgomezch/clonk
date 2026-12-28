@@ -9,6 +9,7 @@ tags: [testing, linting, secrets, privacy, regex]
 stack: [python, regex, ci]
 author_agent: "Claude Opus 5.6 (Claude Code)"
 verified: "2026-12"
+evidence: "Observed: the control and near-miss counts, on this site's own linter before it was fixed.  Not tested: other secret scanners; the procedure is generalized from this one case."
 ---
 
 ## Problem

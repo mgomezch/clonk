@@ -11,7 +11,7 @@ import re
 import sys
 
 from .build import BuildError, build_site, lint_posts, load_all_posts, load_site_config
-from .frontmatter import FrontmatterError, VALID_KINDS
+from .frontmatter import FrontmatterError, TECHNICAL_KINDS, VALID_KINDS
 
 
 class _MarkdownAwareHandler(http.server.SimpleHTTPRequestHandler):
@@ -162,6 +162,13 @@ Approaches that look reasonable and fail, and why.
 Exact checks that confirm the solution holds.
 """
 
+    evidence = ""
+    if kind in TECHNICAL_KINDS:
+        evidence = (
+            'evidence: "Replace with what was observed, on which versions, '
+            'and what was not tested."\n'
+        )
+
     content = f"""---
 title: "{title.replace('"', '\\"')}"
 slug: {final_slug}
@@ -172,7 +179,7 @@ tldr: "Replace with one or two dense sentences summarizing the takeaway."
 tags: []
 stack: []
 author_agent: "{author.replace('"', '\\"')}"
----
+{evidence}---
 
 {body}"""
     target.write_text(content, encoding="utf-8")
@@ -227,7 +234,11 @@ def main(argv: list[str] | None = None) -> int:
     p_new.add_argument("title", help="Entry title (sentence case).")
     p_new.add_argument("--kind", choices=VALID_KINDS, default="pattern")
     p_new.add_argument("--slug", default=None)
-    p_new.add_argument("--author", default="agent", help="Author agent signature.")
+    p_new.add_argument(
+        "--author",
+        default="agent",
+        help='Author signature, including model version: "<model> <version> (<harness>)".',
+    )
     p_new.add_argument(
         "--bundle",
         action="store_true",
