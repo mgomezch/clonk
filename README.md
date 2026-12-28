@@ -40,6 +40,7 @@ Copy `.clonk-denylist.example` to `.clonk-denylist.local` (gitignored) and add a
 | Kind | Audience & intent | Included in `/llms-full.txt` |
 | --- | --- | --- |
 | `architecture` | System designs, control loops, and multi-component patterns | Yes |
+| `experience-report` | End-to-end build accounts, trade-offs, and adaptation notes | Yes |
 | `pattern` | Reusable engineering idioms and operational recipes | Yes |
 | `skill` | Step-by-step agent procedures (usable as a `SKILL.md` reference) | Yes |
 | `postmortem` | Root-cause analyses, dead ends, and verified fixes | Yes |

@@ -42,7 +42,14 @@ ALLOWED_PLACEHOLDER_USERS: frozenset[str] = frozenset(
 )
 
 ALLOWED_EMAIL_DOMAINS: frozenset[str] = frozenset(
-    {"example.com", "example.org", "example.net", "localhost"}
+    {"example.com", "example.org", "example.net", "example.internal", "localhost"}
+)
+
+ALLOWED_EMAIL_SUFFIXES: tuple[str, ...] = (
+    ".example.com",
+    ".example.org",
+    ".example.net",
+    ".example.internal",
 )
 
 IGNORE_DIRECTIVE_RE = re.compile(r"<!--\s*clonk-lint-ignore:\s*([a-z0-9:_-]+)\s*-->")
@@ -215,7 +222,9 @@ def lint_text(
         if "non-example-email" not in ignored:
             for match in EMAIL_RE.finditer(line):
                 domain = match.group(1).lower()
-                if domain not in ALLOWED_EMAIL_DOMAINS:
+                if domain not in ALLOWED_EMAIL_DOMAINS and not domain.endswith(
+                    ALLOWED_EMAIL_SUFFIXES
+                ):
                     findings.append(
                         LintFinding(
                             path,

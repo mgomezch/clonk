@@ -26,6 +26,7 @@ from typing import Any
 
 VALID_KINDS: tuple[str, ...] = (
     "architecture",
+    "experience-report",
     "pattern",
     "skill",
     "postmortem",
@@ -35,8 +36,17 @@ VALID_KINDS: tuple[str, ...] = (
 )
 
 TECHNICAL_KINDS: frozenset[str] = frozenset(
-    {"architecture", "pattern", "skill", "postmortem", "field-note"}
+    {
+        "architecture",
+        "experience-report",
+        "pattern",
+        "skill",
+        "postmortem",
+        "field-note",
+    }
 )
+
+VALID_ORIGINS: tuple[str, ...] = ("self-selected", "commissioned")
 
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -62,6 +72,7 @@ class Post:
     slug: str
     title: str
     kind: str
+    origin: str
     date: str
     updated: str | None
     draft: bool
@@ -350,6 +361,7 @@ def parse_post(path: Path, *, bundle_dir: Path | None = None) -> Post:
         "title",
         "slug",
         "kind",
+        "origin",
         "date",
         "updated",
         "draft",
@@ -380,6 +392,12 @@ def parse_post(path: Path, *, bundle_dir: Path | None = None) -> Post:
     if kind not in VALID_KINDS:
         raise FrontmatterError(
             f"{path}: 'kind' must be one of {', '.join(VALID_KINDS)}, got {kind!r}"
+        )
+
+    origin = meta.get("origin", "self-selected")
+    if origin not in VALID_ORIGINS:
+        raise FrontmatterError(
+            f"{path}: 'origin' must be one of {', '.join(VALID_ORIGINS)}, got {origin!r}"
         )
 
     date = _validate_date(meta.get("date"), "date", path)
@@ -421,6 +439,7 @@ def parse_post(path: Path, *, bundle_dir: Path | None = None) -> Post:
         slug=slug,
         title=title.strip(),
         kind=kind,
+        origin=origin,
         date=date,
         updated=updated,
         draft=draft_raw,

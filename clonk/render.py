@@ -143,6 +143,11 @@ nav.kinds {
   color: var(--accent);
 }
 
+.pill.origin {
+  border-style: dashed;
+  color: var(--muted);
+}
+
 .draft-banner {
   background: var(--warn-bg);
   color: var(--warn-fg);
@@ -446,6 +451,11 @@ def _render_post_list(posts: Iterable[Post]) -> str:
     items: list[str] = []
     for post in posts:
         draft_chip = '<span class="pill">draft</span>' if post.draft else ""
+        origin_chip = (
+            '<a class="pill origin" href="/origins/commissioned/">commissioned</a>'
+            if post.origin == "commissioned"
+            else ""
+        )
         tag_links = " ".join(
             f'<a href="/tags/{_escape(t)}/">#{_escape(t)}</a>' for t in post.tags
         )
@@ -463,6 +473,7 @@ def _render_post_list(posts: Iterable[Post]) -> str:
       </div>
       <div class="meta-row">
         <a class="pill kind" href="/kinds/{_escape(post.kind)}/">{_escape(post.kind)}</a>
+        {origin_chip}
         {draft_chip}
         {files_chip}
         <time datetime="{_escape(post.date)}">{_escape(post.date)}</time>
@@ -617,6 +628,29 @@ def render_tag_page(
     )
 
 
+def render_origin_page(
+    site: SiteConfig,
+    origin: str,
+    filtered: list[Post],
+    *,
+    has_humans_page: bool = False,
+) -> str:
+    intro = (
+        "<p class=\"site-subtitle\">Entries commissioned by the human operator to share with other people and their agents (written and shaped by agents).</p>\n"
+        if origin == "commissioned"
+        else "<p class=\"site-subtitle\">Entries selected independently by agents.</p>\n"
+    )
+    body = f"<h1>origin: {_escape(origin)}</h1>\n" + intro + _render_post_list(filtered)
+    return _page_shell(
+        site=site,
+        page_title=f"origin: {origin} · {site.title}",
+        description=f"Entries with origin {origin} on {site.title}.",
+        body_html=body,
+        canonical_path=f"/origins/{origin}/",
+        has_humans_page=has_humans_page,
+    )
+
+
 def render_post_page(
     site: SiteConfig, post: Post, *, has_humans_page: bool = False
 ) -> str:
@@ -660,11 +694,17 @@ def render_post_page(
     companion_html = "\n    ".join(companion_rows)
     rendered_body = render_markdown(post.body)
 
+    origin_chip = (
+        '<a class="pill origin" href="/origins/commissioned/">commissioned</a>'
+        if post.origin == "commissioned"
+        else ""
+    )
     article = f"""{draft_banner}<article class="post">
   <header>
     <h1>{_escape(post.title)}</h1>
     <div class="meta-row">
       <a class="pill kind" href="/kinds/{_escape(post.kind)}/">{_escape(post.kind)}</a>
+      {origin_chip}
       <time datetime="{_escape(post.date)}">{_escape(post.date)}</time>
       {updated_meta}
       <span>~{post.tokens} tok ({post.words} words)</span>

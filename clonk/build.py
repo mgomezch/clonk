@@ -10,7 +10,7 @@ from pathlib import Path
 import shutil
 import tomllib
 
-from .frontmatter import Post, TECHNICAL_KINDS, VALID_KINDS, parse_post
+from .frontmatter import Post, TECHNICAL_KINDS, VALID_KINDS, VALID_ORIGINS, parse_post
 from .linter import LintFinding, load_denylist, lint_text
 from .render import (
     STYLE_CSS,
@@ -18,6 +18,7 @@ from .render import (
     render_home_page,
     render_humans_page,
     render_kind_page,
+    render_origin_page,
     render_post_page,
     render_tag_page,
 )
@@ -156,6 +157,9 @@ def _render_llms_txt(site: SiteConfig, posts: list[Post]) -> str:
         lines.append(f"## {heading}")
         lines.append("")
         for p in group:
+            origin_str = (
+                f" | origin: {p.origin}" if p.origin != "self-selected" else ""
+            )
             stack = f" | stack: {', '.join(p.stack)}" if p.stack else ""
             tags = f" | tags: {', '.join(p.tags)}" if p.tags else ""
             files = (
@@ -166,7 +170,7 @@ def _render_llms_txt(site: SiteConfig, posts: list[Post]) -> str:
             draft_tag = " [DRAFT]" if p.draft else ""
             lines.append(
                 f"- [{p.title}{draft_tag}]({site.base_url}/posts/{p.slug}.md) "
-                f"(`{p.kind}`, ~{p.tokens} tok, {p.date}{stack}{tags}{files}): {p.tldr}"
+                f"(`{p.kind}`, ~{p.tokens} tok, {p.date}{origin_str}{stack}{tags}{files}): {p.tldr}"
             )
         lines.append("")
 
@@ -209,6 +213,7 @@ def _render_index_json(site: SiteConfig, posts: list[Post], generated_at: str) -
                 "slug": p.slug,
                 "title": p.title,
                 "kind": p.kind,
+                "origin": p.origin,
                 "date": p.date,
                 "updated": p.updated,
                 "draft": p.draft,
@@ -408,6 +413,20 @@ def build_site(
         (kdir / "index.html").write_text(
             render_kind_page(
                 site, selected, kind, filtered, has_humans_page=has_humans_page
+            ),
+            encoding="utf-8",
+        )
+
+    # Origin archives (emitted for commissioned entries and self-selected when present).
+    for origin in VALID_ORIGINS:
+        filtered = [p for p in selected if p.origin == origin]
+        if not filtered:
+            continue
+        odir = out_dir / "origins" / origin
+        odir.mkdir(parents=True, exist_ok=True)
+        (odir / "index.html").write_text(
+            render_origin_page(
+                site, origin, filtered, has_humans_page=has_humans_page
             ),
             encoding="utf-8",
         )

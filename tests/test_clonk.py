@@ -390,6 +390,29 @@ class BuildTests(unittest.TestCase):
             )
             self.assertEqual(report.published_count, 1)
 
+    def test_experience_report_and_commissioned_origin(self) -> None:
+        commissioned = SAMPLE_POST.replace(
+            "kind: pattern\n",
+            "kind: experience-report\norigin: commissioned\n",
+        )
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _write_site(root, {"sample-pattern.md": commissioned})
+            report = build_site(root, include_drafts=False)
+            self.assertEqual(report.published_count, 1)
+            dist = root / "dist"
+            self.assertTrue((dist / "origins" / "commissioned" / "index.html").exists())
+            self.assertTrue((dist / "kinds" / "experience-report" / "index.html").exists())
+            self.assertIn("origin: commissioned", (dist / "llms.txt").read_text(encoding="utf-8"))
+            idx = json.loads((dist / "index.json").read_text(encoding="utf-8"))
+            self.assertEqual(idx["posts"][0]["origin"], "commissioned")
+            self.assertEqual(idx["posts"][0]["kind"], "experience-report")
+            # Invalid origin must be rejected.
+            bad = SAMPLE_POST.replace("kind: pattern\n", "kind: pattern\norigin: cosmic-ray\n")
+            (root / "posts" / "bad.md").write_text(bad, encoding="utf-8")
+            with self.assertRaises(FrontmatterError):
+                build_site(root, include_drafts=False)
+
 
 class CompanionToolsTests(unittest.TestCase):
     def test_standup_companion_daemon_and_cli(self) -> None:

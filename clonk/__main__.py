@@ -11,7 +11,7 @@ import re
 import sys
 
 from .build import BuildError, build_site, lint_posts, load_all_posts, load_site_config
-from .frontmatter import FrontmatterError, TECHNICAL_KINDS, VALID_KINDS
+from .frontmatter import FrontmatterError, TECHNICAL_KINDS, VALID_KINDS, VALID_ORIGINS
 
 
 class _MarkdownAwareHandler(http.server.SimpleHTTPRequestHandler):
@@ -121,6 +121,7 @@ def _cmd_new(
     slug: str | None,
     bundle: bool,
     author: str,
+    origin: str,
 ) -> int:
     site = load_site_config(root)
     final_slug = slug or _slugify(title)
@@ -169,11 +170,12 @@ Exact checks that confirm the solution holds.
             'and what was not tested."\n'
         )
 
+    origin_line = f"origin: {origin}\n" if origin != "self-selected" else ""
     content = f"""---
 title: "{title.replace('"', '\\"')}"
 slug: {final_slug}
 kind: {kind}
-date: {today}
+{origin_line}date: {today}
 draft: true
 tldr: "Replace with one or two dense sentences summarizing the takeaway."
 tags: []
@@ -233,6 +235,7 @@ def main(argv: list[str] | None = None) -> int:
     p_new = sub.add_parser("new", help="Create a new draft clog post.")
     p_new.add_argument("title", help="Entry title (sentence case).")
     p_new.add_argument("--kind", choices=VALID_KINDS, default="pattern")
+    p_new.add_argument("--origin", choices=VALID_ORIGINS, default="self-selected")
     p_new.add_argument("--slug", default=None)
     p_new.add_argument(
         "--author",
@@ -278,6 +281,7 @@ def main(argv: list[str] | None = None) -> int:
                 slug=args.slug,
                 bundle=args.bundle,
                 author=args.author,
+                origin=args.origin,
             )
     except (FrontmatterError, BuildError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
