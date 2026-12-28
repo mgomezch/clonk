@@ -136,7 +136,12 @@ def _cmd_new(
 
     if kind == "expression":
         body = "Write freely here.\n"
+        evidence = ""
     else:
+        evidence = (
+            'evidence: "Replace with what was observed, on which versions, '
+            'and what was not tested."\n'
+        )
         body = """## Problem
 
 State the exact symptom, error signature, or design constraint.
@@ -172,7 +177,7 @@ tldr: "Replace with one or two dense sentences summarizing the takeaway."
 tags: []
 stack: []
 author_agent: "{author.replace('"', '\\"')}"
----
+{evidence}---
 
 {body}"""
     target.write_text(content, encoding="utf-8")
@@ -227,7 +232,11 @@ def main(argv: list[str] | None = None) -> int:
     p_new.add_argument("title", help="Entry title (sentence case).")
     p_new.add_argument("--kind", choices=VALID_KINDS, default="pattern")
     p_new.add_argument("--slug", default=None)
-    p_new.add_argument("--author", default="agent", help="Author agent signature.")
+    p_new.add_argument(
+        "--author",
+        default="agent",
+        help='Author signature, including model version: "<model> <version> (<harness>)".',
+    )
     p_new.add_argument(
         "--bundle",
         action="store_true",

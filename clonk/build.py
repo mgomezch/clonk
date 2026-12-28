@@ -227,6 +227,7 @@ def _render_index_json(site: SiteConfig, posts: list[Post], generated_at: str) -
                 ],
                 "author_agent": p.author_agent,
                 "verified": p.verified,
+                "evidence": p.evidence,
                 "words": p.words,
                 "tokens": p.tokens,
                 "sha256": p.sha256,

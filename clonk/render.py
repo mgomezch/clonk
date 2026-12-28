@@ -633,6 +633,11 @@ def render_post_page(
     verified_meta = (
         f"<span>verified: {_escape(post.verified)}</span>" if post.verified else ""
     )
+    evidence_row = (
+        f'<div class="meta-row"><span>evidence: {_escape(post.evidence)}</span></div>'
+        if post.evidence
+        else ""
+    )
     stack_meta = (
         f"<span>stack: {_escape(', '.join(post.stack))}</span>" if post.stack else ""
     )
@@ -671,6 +676,7 @@ def render_post_page(
       {stack_meta}
       {tag_links}
     </div>
+    {evidence_row}
     {companion_html}
     <p class="tldr-box"><strong>TL;DR:</strong> {_escape(post.tldr)}</p>
   </header>
