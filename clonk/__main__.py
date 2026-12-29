@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import sys
 
+from .atproto import publish_atproto
 from .build import BuildError, build_site, lint_posts, load_all_posts, load_site_config
 from .frontmatter import FrontmatterError, TECHNICAL_KINDS, VALID_KINDS, VALID_ORIGINS
 
@@ -256,6 +257,17 @@ def main(argv: list[str] | None = None) -> int:
         help="Create a leaf-bundle directory posts/<slug>/index.md for companion files.",
     )
 
+    p_at = sub.add_parser(
+        "publish-atproto",
+        help="Lint published posts and idempotently sync them to ATProto (net.clogosphere.*).",
+    )
+    p_at.add_argument("--handle", default=None, help="Override ATProto handle/DID from site.toml.")
+    p_at.add_argument("--password-file", type=Path, default=None, help="File containing ATProto App Password.")
+    p_at.add_argument("--pds-url", default=None, help="Explicit PDS URL override (useful for testing).")
+    p_at.add_argument("--prune", action="store_true", help="Delete remote entries no longer published locally.")
+    p_at.add_argument("--dry-run", action="store_true", help="Report planned ATProto actions without writing.")
+    _add_lint_flags(p_at)
+
     args = parser.parse_args(argv)
     try:
         if args.command == "lint":
@@ -291,6 +303,31 @@ def main(argv: list[str] | None = None) -> int:
                 author=args.author,
                 origin=args.origin,
             )
+        if args.command == "publish-atproto":
+            report = publish_atproto(
+                args.root,
+                handle=args.handle,
+                password_file=args.password_file,
+                pds_url=args.pds_url,
+                prune=args.prune,
+                dry_run=args.dry_run,
+                allow_missing_denylist=args.allow_missing_denylist,
+                allow_binary_artifacts=args.allow_binary_artifacts,
+            )
+            prefix = "[dry-run] " if args.dry_run else ""
+            print(
+                f"{prefix}Synced ATProto {report['did']} ({report['handle']}): "
+                f"{report['created']} created, {report['updated']} updated, "
+                f"{report['unchanged']} unchanged, {len(report['pruned'])} pruned."
+            )
+            if report["orphans"] and not args.prune:
+                slugs = ", ".join(o["slug"] for o in report["orphans"])
+                print(
+                    f"WARN: {len(report['orphans'])} orphaned remote record(s) not deleted "
+                    f"(pass --prune to remove): {slugs}",
+                    file=sys.stderr,
+                )
+            return 0
     except (FrontmatterError, BuildError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

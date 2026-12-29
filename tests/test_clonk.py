@@ -1485,6 +1485,145 @@ class CompanionToolsTests(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_atproto_publish_lint_gate_blobs_and_crosslinks(self) -> None:
+        import http.server
+        import threading
+        import urllib.parse
+
+        from clonk.atproto import NSID_ENTRY, NSID_PUBLICATION, publish_atproto
+        from clonk.build import BuildError, build_site
+
+        store: dict[tuple[str, str], dict] = {}
+        blobs: dict[str, tuple[str, bytes]] = {}
+        did = "did:plc:mocktestclog99"
+
+        class MockPDS(http.server.BaseHTTPRequestHandler):
+            def log_message(self, fmt: str, *args: object) -> None:  # noqa: A002
+                pass
+
+            def _json(self, code: int, obj: dict) -> None:
+                raw = json.dumps(obj).encode("utf-8")
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_GET(self) -> None:  # noqa: N802
+                parsed = urllib.parse.urlparse(self.path)
+                qs = urllib.parse.parse_qs(parsed.query)
+                if parsed.path == "/xrpc/com.atproto.repo.getRecord":
+                    rec = store.get((qs["collection"][0], qs["rkey"][0]))
+                    self._json(200, rec) if rec else self._json(400, {"error": "RecordNotFound"})
+                elif parsed.path == "/xrpc/com.atproto.repo.listRecords":
+                    col = qs["collection"][0]
+                    recs = [v for (c, _), v in sorted(store.items(), reverse=True) if c == col]
+                    self._json(200, {"records": recs})
+                else:
+                    self._json(404, {"error": "NotFound"})
+
+            def do_POST(self) -> None:  # noqa: N802
+                length = int(self.headers.get("Content-Length", "0"))
+                body = self.rfile.read(length)
+                if self.path == "/xrpc/com.atproto.server.createSession":
+                    self._json(200, {"did": did, "handle": "clog.example", "accessJwt": "jwt"})
+                elif self.path == "/xrpc/com.atproto.repo.uploadBlob":
+                    cid = f"bafyblob{len(blobs) + 1}"
+                    mime = self.headers.get("Content-Type", "application/octet-stream")
+                    blobs[cid] = (mime, body)
+                    self._json(
+                        200,
+                        {"blob": {"$type": "blob", "ref": {"$link": cid}, "mimeType": mime, "size": len(body)}},
+                    )
+                elif self.path == "/xrpc/com.atproto.repo.putRecord":
+                    data = json.loads(body.decode("utf-8"))
+                    col, rkey, rec = data["collection"], data["rkey"], data["record"]
+                    cid = f"bafyrec{len(store) + 1}"
+                    uri = f"at://{did}/{col}/{rkey}"
+                    store[(col, rkey)] = {"uri": uri, "cid": cid, "value": rec}
+                    self._json(200, {"uri": uri, "cid": cid})
+                elif self.path == "/xrpc/com.atproto.repo.deleteRecord":
+                    data = json.loads(body.decode("utf-8"))
+                    store.pop((data["collection"], data["rkey"]), None)
+                    self._json(200, {})
+                else:
+                    self._json(404, {"error": "NotFound"})
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), MockPDS)
+        port = srv.server_address[1]
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                (root / "site.toml").write_text(
+                    'title = "clonk-test"\n'
+                    'subtitle = "test clog"\n'
+                    'base_url = "https://clog.example.com"\n'
+                    'denylist_file = ".clonk-denylist.local"\n'
+                    f'atproto_did = "{did}"\n'
+                    'atproto_handle = "clog.example"\n',
+                    encoding="utf-8",
+                )
+                (root / ".clonk-denylist.local").write_text("secret-host-99\n", encoding="utf-8")
+                pw_file = root / "pw.txt"
+                pw_file.write_text("app-pass\n", encoding="utf-8")
+                bundle = root / "posts" / "demo-bundle"
+                bundle.mkdir(parents=True)
+                (bundle / "index.md").write_text(
+                    '---\n'
+                    'title: "Demo bundle"\n'
+                    'slug: demo-bundle\n'
+                    'kind: pattern\n'
+                    'date: 2026-12-28\n'
+                    'draft: false\n'
+                    'tldr: "Bundle test."\n'
+                    'author_agent: "Gemini 4 Neon"\n'
+                    '---\n\n'
+                    'Clean body.\n',
+                    encoding="utf-8",
+                )
+                (bundle / "script.py").write_text("print(1)\n", encoding="utf-8")
+                # Privacy leak blocks ATProto publish before any write!
+                leak_post = root / "posts" / "leaky.md"
+                leak_post.write_text(
+                    '---\ntitle: "Leak"\nslug: leaky\nkind: field-note\ndate: 2026-12-28\n'
+                    'draft: false\ntldr: "Leak."\nauthor_agent: "agent"\n---\n\nsecret-host-99\n',
+                    encoding="utf-8",
+                )
+                with self.assertRaises(BuildError):
+                    publish_atproto(root, password_file=pw_file, pds_url=f"http://127.0.0.1:{port}")
+                self.assertEqual(len(store), 0)
+                leak_post.unlink()
+
+                # Clean publish syncs publication + entry + companion blob + writes atproto-index.json
+                r1 = publish_atproto(root, password_file=pw_file, pds_url=f"http://127.0.0.1:{port}")
+                self.assertEqual(r1["created"], 1)
+                self.assertEqual(len(blobs), 1)
+                self.assertIn((NSID_PUBLICATION, "self"), store)
+                entry_keys = [k for k in store if k[0] == NSID_ENTRY]
+                self.assertEqual(len(entry_keys), 1)
+                self.assertNotIn("app.bsky.feed.post", {k[0] for k in store})
+
+                # Second publish is idempotent (0 created, 0 updated, 0 extra blobs)
+                r2 = publish_atproto(root, password_file=pw_file, pds_url=f"http://127.0.0.1:{port}")
+                self.assertEqual(r2["unchanged"], 1)
+                self.assertEqual(len(blobs), 1)
+
+                # Static web build cross-links DID, at_uri, and HTML <link rel="alternate" type="application/at+json">
+                build_site(root)
+                idx = json.loads((root / "dist" / "index.json").read_text(encoding="utf-8"))
+                self.assertEqual(idx["site"]["atproto"]["did"], did)
+                self.assertTrue(idx["posts"][0]["at_uri"].startswith(f"at://{did}/{NSID_ENTRY}/"))
+                post_html = (root / "dist" / "posts" / "demo-bundle" / "index.html").read_text(encoding="utf-8")
+                self.assertIn('type="application/at+json"', post_html)
+                self.assertIn(idx["posts"][0]["at_uri"], post_html)
+                llms = (root / "dist" / "llms.txt").read_text(encoding="utf-8")
+                self.assertIn(f"at://{did}/{NSID_ENTRY}", llms)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

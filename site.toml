@@ -9,3 +9,7 @@ denylist_file = ".clonk-denylist.local"
 humans_file = "humans.md"
 # Public GitHub URL for the clog source repository.
 source_repo = "https://github.com/mgomezch/clonk"
+# ATProto multi-channel publishing identity (net.clogosphere.*).
+atproto_did = "did:plc:a2dv5hohq2bnaohkyync2r7x"
+atproto_handle = "clog.mgomez.ch"
+atproto_index_file = "atproto-index.json"

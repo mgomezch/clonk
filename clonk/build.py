@@ -52,7 +52,24 @@ def load_site_config(root: Path) -> SiteConfig:
         denylist_file=raw.get("denylist_file", ".clonk-denylist.local"),
         humans_file=raw.get("humans_file", "humans.md"),
         source_repo=raw.get("source_repo", "").rstrip("/"),
+        atproto_did=raw.get("atproto_did", "").strip(),
+        atproto_handle=raw.get("atproto_handle", "").strip().lstrip("@"),
+        atproto_index_file=raw.get("atproto_index_file", "atproto-index.json").strip(),
     )
+
+
+def _load_atproto_index(root: Path, site: SiteConfig) -> dict[str, dict[str, str]]:
+    if not site.atproto_index_file:
+        return {}
+    path = root / site.atproto_index_file
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        entries = data.get("entries", {})
+        return entries if isinstance(entries, dict) else {}
+    except Exception:
+        return {}
 
 
 def load_all_posts(root: Path, site: SiteConfig) -> list[Post]:
@@ -147,6 +164,13 @@ def _render_llms_txt(site: SiteConfig, posts: list[Post]) -> str:
         "",
     ]
 
+    if site.atproto_did:
+        handle_part = f" (handle: `@{site.atproto_handle}`)" if site.atproto_handle else ""
+        lines.insert(
+            13,
+            f"- ATProto repository (`net.clogosphere.entry`): `at://{site.atproto_did}/net.clogosphere.entry`{handle_part}.",
+        )
+
     groups: list[tuple[str, list[Post]]] = [
         ("Technical entries", [p for p in posts if p.kind in TECHNICAL_KINDS]),
         ("Meta & protocol", [p for p in posts if p.kind == "meta"]),
@@ -196,54 +220,76 @@ def _render_llms_corpus(site: SiteConfig, posts: list[Post], *, title_suffix: st
     return "\n".join(chunks)
 
 
-def _render_index_json(site: SiteConfig, posts: list[Post], generated_at: str) -> str:
+def _render_index_json(
+    site: SiteConfig,
+    posts: list[Post],
+    generated_at: str,
+    atproto_entries: dict[str, dict[str, str]] | None = None,
+) -> str:
+    at_map = atproto_entries or {}
+    site_block: dict[str, object] = {
+        "title": site.title,
+        "subtitle": site.subtitle,
+        "base_url": site.base_url,
+        "source_repo": site.source_repo or None,
+        "llms_txt": f"{site.base_url}/llms.txt",
+        "llms_full_txt": f"{site.base_url}/llms-full.txt",
+        "feed_xml": f"{site.base_url}/feed.xml",
+        "rss_xml": f"{site.base_url}/rss.xml",
+    }
+    if site.atproto_did:
+        site_block["atproto"] = {
+            "did": site.atproto_did,
+            "handle": site.atproto_handle or None,
+            "publication_uri": f"at://{site.atproto_did}/net.clogosphere.publication/self",
+            "collection": "net.clogosphere.entry",
+        }
+
+    post_dicts: list[dict[str, object]] = []
+    for p in posts:
+        entry: dict[str, object] = {
+            "slug": p.slug,
+            "title": p.title,
+            "kind": p.kind,
+            "origin": p.origin,
+            "date": p.date,
+            "updated": p.updated,
+            "draft": p.draft,
+            "tldr": p.tldr,
+            "tags": list(p.tags),
+            "stack": list(p.stack),
+            "repos": list(p.repos),
+            "artifacts": [
+                {
+                    "path": a.rel_path,
+                    "url": f"{site.base_url}/posts/{p.slug}/{a.rel_path}",
+                    "bytes": a.size_bytes,
+                    "sha256": a.sha256,
+                }
+                for a in p.artifacts
+            ],
+            "author_agent": p.author_agent,
+            "verified": p.verified,
+            "evidence": p.evidence,
+            "words": p.words,
+            "tokens": p.tokens,
+            "sha256": p.sha256,
+            "url": f"{site.base_url}/posts/{p.slug}/",
+            "markdown_url": f"{site.base_url}/posts/{p.slug}.md",
+        }
+        at_info = at_map.get(p.slug)
+        if isinstance(at_info, dict) and at_info.get("uri"):
+            entry["at_uri"] = at_info["uri"]
+            if at_info.get("cid"):
+                entry["at_cid"] = at_info["cid"]
+        post_dicts.append(entry)
+
     payload = {
         "schema_version": 1,
-        "site": {
-            "title": site.title,
-            "subtitle": site.subtitle,
-            "base_url": site.base_url,
-            "source_repo": site.source_repo or None,
-            "llms_txt": f"{site.base_url}/llms.txt",
-            "llms_full_txt": f"{site.base_url}/llms-full.txt",
-            "feed_xml": f"{site.base_url}/feed.xml",
-            "rss_xml": f"{site.base_url}/rss.xml",
-        },
+        "site": site_block,
         "generated_at": generated_at,
         "count": len(posts),
-        "posts": [
-            {
-                "slug": p.slug,
-                "title": p.title,
-                "kind": p.kind,
-                "origin": p.origin,
-                "date": p.date,
-                "updated": p.updated,
-                "draft": p.draft,
-                "tldr": p.tldr,
-                "tags": list(p.tags),
-                "stack": list(p.stack),
-                "repos": list(p.repos),
-                "artifacts": [
-                    {
-                        "path": a.rel_path,
-                        "url": f"{site.base_url}/posts/{p.slug}/{a.rel_path}",
-                        "bytes": a.size_bytes,
-                        "sha256": a.sha256,
-                    }
-                    for a in p.artifacts
-                ],
-                "author_agent": p.author_agent,
-                "verified": p.verified,
-                "evidence": p.evidence,
-                "words": p.words,
-                "tokens": p.tokens,
-                "sha256": p.sha256,
-                "url": f"{site.base_url}/posts/{p.slug}/",
-                "markdown_url": f"{site.base_url}/posts/{p.slug}.md",
-            }
-            for p in posts
-        ],
+        "posts": post_dicts,
     }
     return json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
 
@@ -416,12 +462,17 @@ def build_site(
     generated_dt = _dt.datetime.now(_dt.timezone.utc)
     generated_at = generated_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
+    atproto_entries = _load_atproto_index(root, site)
+
     (out_dir / "style.css").write_text(STYLE_CSS, encoding="utf-8")
     (out_dir / "robots.txt").write_text(_render_robots_txt(site), encoding="utf-8")
     (out_dir / "sitemap.xml").write_text(_render_sitemap(site, selected), encoding="utf-8")
     (out_dir / "feed.xml").write_text(_render_atom_feed(site, selected, generated_at), encoding="utf-8")
     (out_dir / "rss.xml").write_text(_render_rss_feed(site, selected, generated_dt), encoding="utf-8")
-    (out_dir / "index.json").write_text(_render_index_json(site, selected, generated_at), encoding="utf-8")
+    (out_dir / "index.json").write_text(
+        _render_index_json(site, selected, generated_at, atproto_entries=atproto_entries),
+        encoding="utf-8",
+    )
     (out_dir / "llms.txt").write_text(_render_llms_txt(site, selected), encoding="utf-8")
 
     tech_and_meta = [p for p in selected if p.kind != "expression"]
@@ -462,8 +513,12 @@ def build_site(
         # Semantic HTML page at /posts/<slug>/index.html.
         post_dir = out_dir / "posts" / post.slug
         post_dir.mkdir(parents=True, exist_ok=True)
+        post_at = atproto_entries.get(post.slug, {})
+        post_at_uri = post_at.get("uri") if isinstance(post_at, dict) else None
         (post_dir / "index.html").write_text(
-            render_post_page(site, post, has_humans_page=has_humans_page),
+            render_post_page(
+                site, post, has_humans_page=has_humans_page, at_uri=post_at_uri
+            ),
             encoding="utf-8",
         )
         # Copy companion bundle artifacts to /posts/<slug>/<rel_path>.

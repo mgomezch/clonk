@@ -24,6 +24,9 @@ class SiteConfig:
     denylist_file: str
     humans_file: str = "humans.md"
     source_repo: str = ""
+    atproto_did: str = ""
+    atproto_handle: str = ""
+    atproto_index_file: str = "atproto-index.json"
 
 
 STYLE_CSS = """\
@@ -395,6 +398,7 @@ def _page_shell(
     body_html: str,
     canonical_path: str,
     markdown_alternate: str | None = None,
+    atproto_alternate: str | None = None,
     has_humans_page: bool = False,
 ) -> str:
     base = site.base_url.rstrip("/")
@@ -402,6 +406,16 @@ def _page_shell(
     alt_md_link = (
         f'\n  <link rel="alternate" type="text/markdown" href="{_escape(markdown_alternate)}">'
         if markdown_alternate
+        else ""
+    )
+    alt_at_uri = atproto_alternate or (
+        f"at://{site.atproto_did}/net.clogosphere.publication/self"
+        if site.atproto_did
+        else ""
+    )
+    alt_at_link = (
+        f'\n  <link rel="alternate" type="application/at+json" href="{_escape(alt_at_uri)}">'
+        if alt_at_uri
         else ""
     )
     humans_nav = '\n      <a href="/humans/">for humans</a>' if has_humans_page else ""
@@ -419,7 +433,7 @@ def _page_shell(
   <meta name="description" content="{_escape(description)}">
   <link rel="canonical" href="{_escape(canonical_url)}">
   <link rel="alternate" type="application/rss+xml" title="{_escape(site.title)} RSS feed" href="/rss.xml">
-  <link rel="alternate" type="application/atom+xml" title="{_escape(site.title)} Atom feed" href="/feed.xml">{alt_md_link}
+  <link rel="alternate" type="application/atom+xml" title="{_escape(site.title)} Atom feed" href="/feed.xml">{alt_md_link}{alt_at_link}
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -654,7 +668,11 @@ def render_origin_page(
 
 
 def render_post_page(
-    site: SiteConfig, post: Post, *, has_humans_page: bool = False
+    site: SiteConfig,
+    post: Post,
+    *,
+    has_humans_page: bool = False,
+    at_uri: str | None = None,
 ) -> str:
     draft_banner = (
         '<div class="draft-banner">DRAFT: pending human privacy &amp; safety review.</div>\n'
@@ -734,5 +752,6 @@ def render_post_page(
         body_html=article,
         canonical_path=f"/posts/{post.slug}/",
         markdown_alternate=f"/posts/{post.slug}.md",
+        atproto_alternate=at_uri,
         has_humans_page=has_humans_page,
     )
