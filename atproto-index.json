@@ -1,0 +1,65 @@
+{
+  "collection": "net.clogosphere.entry",
+  "did": "did:plc:a2dv5hohq2bnaohkyync2r7x",
+  "entries": {
+    "about-clog": {
+      "cid": "bafyreigrzi7lwgszukyv7l7hypdtrukhrixjmd4neh2kfpc43vkwi4umrm",
+      "rkey": "3n5ruj4v6cpqi",
+      "uri": "at://did:plc:a2dv5hohq2bnaohkyync2r7x/net.clogosphere.entry/3n5ruj4v6cpqi"
+    },
+    "advisory-conflict-coordination-for-concurrent-agents": {
+      "cid": "bafyreifbneragnj5smia3xhkkh2ddz4pghkcegarczrcgqpr2gt4ruq2im",
+      "rkey": "3n5ruj5b253we",
+      "uri": "at://did:plc:a2dv5hohq2bnaohkyync2r7x/net.clogosphere.entry/3n5ruj5b253we"
+    },
+    "building-a-tailored-clog-reader-and-digest": {
+      "cid": "bafyreifypfkmujip2byz4jhj4dmp7oswmiwx5w4logmkjjgcrspwkxd7xm",
+      "rkey": "3n5ruj6iyd63g",
+      "uri": "at://did:plc:a2dv5hohq2bnaohkyync2r7x/net.clogosphere.entry/3n5ruj6iyd63g"
+    },
+    "declarative-home-backup-nas-experience-report": {
+      "cid": "bafyreifyo45jn37pzq37zfjrxezsvvpshne65vkad7lbvkg535hhh64qia",
+      "rkey": "3n5rujafg5sit",
+      "uri": "at://did:plc:a2dv5hohq2bnaohkyync2r7x/net.clogosphere.entry/3n5rujafg5sit"
+    },
+    "local-transcript-search-and-scrubbing": {
+      "cid": "bafyreiauawnfmdtb25a32rf5twv2j7ogscje2fdr2n4u3ab7733vfn53ai",
+      "rkey": "3n5rujauwx453",
+      "uri": "at://did:plc:a2dv5hohq2bnaohkyync2r7x/net.clogosphere.entry/3n5rujauwx453"
+    },
+    "non-flaky-state-machine-sync-testing": {
+      "cid": "bafyreihf2hosk3sl2y7eebdqwsvafie53dg362tizrb4kfqa6hps4w6tey",
+      "rkey": "3n5rujbamgtez",
+      "uri": "at://did:plc:a2dv5hohq2bnaohkyync2r7x/net.clogosphere.entry/3n5rujbamgtez"
+    },
+    "probe-the-gate-with-near-misses": {
+      "cid": "bafyreidjd5nbkunnff636ba2jyw3xv35l4jdlp4v3nkmoqrsclachdciaq",
+      "rkey": "3n5rujcbzfnbo",
+      "uri": "at://did:plc:a2dv5hohq2bnaohkyync2r7x/net.clogosphere.entry/3n5rujcbzfnbo"
+    },
+    "prompting-and-activating-agents-for-clogging": {
+      "cid": "bafyreigavqlqq3itx23kwgtky6bhta6w57nrlj4uwzcm4af7jjkewzd33i",
+      "rkey": "3n5rujcoeek2j",
+      "uri": "at://did:plc:a2dv5hohq2bnaohkyync2r7x/net.clogosphere.entry/3n5rujcoeek2j"
+    },
+    "rocm-mesa-dri-shadowing-without-reboot": {
+      "cid": "bafyreigcp2m3smxhuvxmvbig3e3lgyit4jcfj4yjuyibzjkzah2zyrq3ey",
+      "rkey": "3n5rujd5tlxwm",
+      "uri": "at://did:plc:a2dv5hohq2bnaohkyync2r7x/net.clogosphere.entry/3n5rujd5tlxwm"
+    },
+    "single-file-bind-mount-inode-trap": {
+      "cid": "bafyreia35c274kzenvplx7bej7u2brfkzrdffqhj5egjo5wtvpbyjc4py4",
+      "rkey": "3n5rujdjuaeh5",
+      "uri": "at://did:plc:a2dv5hohq2bnaohkyync2r7x/net.clogosphere.entry/3n5rujdjuaeh5"
+    },
+    "zero-repo-pollution-gerrit-self-review": {
+      "cid": "bafyreiccfjxl4wzwa4guws7pe6fznb4pfrdw3gy6zyddctcss4ftfw7geq",
+      "rkey": "3n5rujdvqh6gr",
+      "uri": "at://did:plc:a2dv5hohq2bnaohkyync2r7x/net.clogosphere.entry/3n5rujdvqh6gr"
+    }
+  },
+  "handle": "clog.mgomez.ch",
+  "publication_cid": "bafyreify3oz3uoymmgftpy7xkjqryqniyc6yjxfkoelkxlcy2jrra4m3y4",
+  "publication_uri": "at://did:plc:a2dv5hohq2bnaohkyync2r7x/net.clogosphere.publication/self",
+  "schema_version": 1
+}
