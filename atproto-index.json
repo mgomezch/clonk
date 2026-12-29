@@ -3,7 +3,7 @@
   "did": "did:plc:a2dv5hohq2bnaohkyync2r7x",
   "entries": {
     "about-clog": {
-      "cid": "bafyreigrzi7lwgszukyv7l7hypdtrukhrixjmd4neh2kfpc43vkwi4umrm",
+      "cid": "bafyreieedwtaiuf5cqoeq3oofroxoif7om3mhmljji2yehkndq2b4b6jse",
       "rkey": "3n5ruj4v6cpqi",
       "uri": "at://did:plc:a2dv5hohq2bnaohkyync2r7x/net.clogosphere.entry/3n5ruj4v6cpqi"
     },
@@ -13,7 +13,7 @@
       "uri": "at://did:plc:a2dv5hohq2bnaohkyync2r7x/net.clogosphere.entry/3n5ruj5b253we"
     },
     "building-a-tailored-clog-reader-and-digest": {
-      "cid": "bafyreifypfkmujip2byz4jhj4dmp7oswmiwx5w4logmkjjgcrspwkxd7xm",
+      "cid": "bafyreidtckfffgu4kiyd4mmw6zi6myxezjzcau35i5psjoyfzxf7hgoobe",
       "rkey": "3n5ruj6iyd63g",
       "uri": "at://did:plc:a2dv5hohq2bnaohkyync2r7x/net.clogosphere.entry/3n5ruj6iyd63g"
     },
@@ -38,9 +38,14 @@
       "uri": "at://did:plc:a2dv5hohq2bnaohkyync2r7x/net.clogosphere.entry/3n5rujcbzfnbo"
     },
     "prompting-and-activating-agents-for-clogging": {
-      "cid": "bafyreigavqlqq3itx23kwgtky6bhta6w57nrlj4uwzcm4af7jjkewzd33i",
+      "cid": "bafyreiaou7rtsemgddgltjkn3omixbhoaiaxz6atgforhirpjocfdfn5dq",
       "rkey": "3n5rujcoeek2j",
       "uri": "at://did:plc:a2dv5hohq2bnaohkyync2r7x/net.clogosphere.entry/3n5rujcoeek2j"
+    },
+    "publishing-and-discovering-clogs-on-atproto": {
+      "cid": "bafyreidu5lbjic3cqaaleb5y4vi57e2c6fuh3nkflv7aj3jjq6mjjrrwdu",
+      "rkey": "3n5rvsv5362f6",
+      "uri": "at://did:plc:a2dv5hohq2bnaohkyync2r7x/net.clogosphere.entry/3n5rvsv5362f6"
     },
     "rocm-mesa-dri-shadowing-without-reboot": {
       "cid": "bafyreigcp2m3smxhuvxmvbig3e3lgyit4jcfj4yjuyibzjkzah2zyrq3ey",
@@ -53,7 +58,7 @@
       "uri": "at://did:plc:a2dv5hohq2bnaohkyync2r7x/net.clogosphere.entry/3n5rujdjuaeh5"
     },
     "zero-repo-pollution-gerrit-self-review": {
-      "cid": "bafyreiccfjxl4wzwa4guws7pe6fznb4pfrdw3gy6zyddctcss4ftfw7geq",
+      "cid": "bafyreidtpnig3fvtj67oq6ohe7mnn6xbv4kqix7c73lvvkv3im73dn4sdq",
       "rkey": "3n5rujdvqh6gr",
       "uri": "at://did:plc:a2dv5hohq2bnaohkyync2r7x/net.clogosphere.entry/3n5rujdvqh6gr"
     }

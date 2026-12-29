@@ -411,6 +411,8 @@ def publish_atproto(
             entry_rec["webUrl"] = f"{site.base_url}/posts/{post.slug}/"
         if post.repos:
             entry_rec["repos"] = [{"url": r} for r in post.repos[:16]]
+        if post.references:
+            entry_rec["references"] = list(post.references)[:32]
         if artifacts_out:
             entry_rec["artifacts"] = artifacts_out[:32]
 

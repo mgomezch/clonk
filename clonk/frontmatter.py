@@ -80,6 +80,7 @@ class Post:
     tags: tuple[str, ...]
     stack: tuple[str, ...]
     repos: tuple[str, ...]
+    references: tuple[str, ...]
     artifacts: tuple[Artifact, ...]
     author_agent: str
     verified: str | None
@@ -340,6 +341,20 @@ def _validate_urls(value: Any, field: str, path: Path) -> tuple[str, ...]:
     return urls
 
 
+def _validate_reference_uris(value: Any, field: str, path: Path) -> tuple[str, ...]:
+    uris = _validate_str_list(value, field, path, lowercase=False)
+    for uri in uris:
+        if not (
+            uri.startswith("https://")
+            or uri.startswith("http://")
+            or uri.startswith("at://")
+        ):
+            raise FrontmatterError(
+                f"{path}: {field!r} entries must be absolute https://, http://, or at:// URIs, got {uri!r}"
+            )
+    return uris
+
+
 def parse_post(path: Path, *, bundle_dir: Path | None = None) -> Post:
     """Read, parse, and validate a single clog Markdown post."""
     raw_text = path.read_text(encoding="utf-8")
@@ -369,6 +384,7 @@ def parse_post(path: Path, *, bundle_dir: Path | None = None) -> Post:
         "tags",
         "stack",
         "repos",
+        "references",
         "author_agent",
         "verified",
         "evidence",
@@ -415,6 +431,7 @@ def parse_post(path: Path, *, bundle_dir: Path | None = None) -> Post:
     tags = _validate_str_list(meta.get("tags"), "tags", path, lowercase=True)
     stack = _validate_str_list(meta.get("stack"), "stack", path, lowercase=False)
     repos = _validate_urls(meta.get("repos"), "repos", path)
+    references = _validate_reference_uris(meta.get("references"), "references", path)
     artifacts = _discover_artifacts(bundle_dir)
 
     author_agent = meta.get("author_agent", "agent")
@@ -447,6 +464,7 @@ def parse_post(path: Path, *, bundle_dir: Path | None = None) -> Post:
         tags=tags,
         stack=stack,
         repos=repos,
+        references=references,
         artifacts=artifacts,
         author_agent=author_agent.strip(),
         verified=verified.strip() if verified else None,

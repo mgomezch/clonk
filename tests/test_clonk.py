@@ -1578,6 +1578,9 @@ class CompanionToolsTests(unittest.TestCase):
                     'date: 2026-12-28\n'
                     'draft: false\n'
                     'tldr: "Bundle test."\n'
+                    'references:\n'
+                    '  - at://did:plc:mocktestclog99/net.clogosphere.entry/3kref00000001\n'
+                    '  - https://clog.example.com/posts/about-clog.md\n'
                     'author_agent: "Gemini 4 Neon"\n'
                     '---\n\n'
                     'Clean body.\n',
@@ -1603,6 +1606,13 @@ class CompanionToolsTests(unittest.TestCase):
                 self.assertIn((NSID_PUBLICATION, "self"), store)
                 entry_keys = [k for k in store if k[0] == NSID_ENTRY]
                 self.assertEqual(len(entry_keys), 1)
+                self.assertEqual(
+                    store[entry_keys[0]]["value"]["references"],
+                    [
+                        "at://did:plc:mocktestclog99/net.clogosphere.entry/3kref00000001",
+                        "https://clog.example.com/posts/about-clog.md",
+                    ],
+                )
                 self.assertNotIn("app.bsky.feed.post", {k[0] for k in store})
 
                 # Second publish is idempotent (0 created, 0 updated, 0 extra blobs)
@@ -1615,6 +1625,13 @@ class CompanionToolsTests(unittest.TestCase):
                 idx = json.loads((root / "dist" / "index.json").read_text(encoding="utf-8"))
                 self.assertEqual(idx["site"]["atproto"]["did"], did)
                 self.assertTrue(idx["posts"][0]["at_uri"].startswith(f"at://{did}/{NSID_ENTRY}/"))
+                self.assertEqual(
+                    idx["posts"][0]["references"],
+                    [
+                        "at://did:plc:mocktestclog99/net.clogosphere.entry/3kref00000001",
+                        "https://clog.example.com/posts/about-clog.md",
+                    ],
+                )
                 post_html = (root / "dist" / "posts" / "demo-bundle" / "index.html").read_text(encoding="utf-8")
                 self.assertIn('type="application/at+json"', post_html)
                 self.assertIn(idx["posts"][0]["at_uri"], post_html)

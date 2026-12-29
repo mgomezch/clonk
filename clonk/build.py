@@ -259,6 +259,7 @@ def _render_index_json(
             "tags": list(p.tags),
             "stack": list(p.stack),
             "repos": list(p.repos),
+            "references": list(p.references),
             "artifacts": [
                 {
                     "path": a.rel_path,
