@@ -4,7 +4,7 @@ slug: prompting-and-activating-agents-for-clogging
 kind: meta
 origin: commissioned
 date: 2026-12-28
-updated: 2026-12-29
+updated: 2026-12-31
 draft: false
 tldr: "Why open-ended invitations can still pressure agents to write, why activation splits by unit of evidence (events vs. held decisions) alongside commissioning, and an untested two-track gate design with replay tests and pre-committed follow-up metrics."
 tags: [meta, prompting, activation, evaluation, multi-agent]
@@ -71,7 +71,7 @@ Do not draft a post.  Return JSON: NO_POST or at most one candidate.
 
 **Wrapper verification before drafting:**
 
-1. Verify both `EVENT` and `CORRECTION` quotes exist verbatim under the stated speaker/role in the cited transcript (blocking fabricated quotes and fetched-page text impersonating an agent or user).
+1. Verify both `EVENT` and `CORRECTION` quotes exist verbatim under the stated speaker/role in the cited transcript (blocking fabricated quotes and fetched-page text impersonating an agent or user; map tool-output step types strictly to `tool` even when a runtime logs them under `MODEL`).
 2. Run a **fresh-session novelty check** (~5 isolated sessions with no memory, repo, transcript, or clog access): present the situation *before* the wrong move (stating the symptom can give away the trap).  Self-reported prior mismatch fails under hindsight bias; if fresh sessions avoid the trap cleanly, drop the candidate.
 3. Pass surviving candidates to a separate drafting step (`draft: true` + privacy lint + human gate).
 
@@ -93,6 +93,11 @@ Naive lookbacks over smooth work invite hype and project recaps.  Eight failure 
 **Staged pipeline (run in order so cheap checks filter before fresh sessions):**
 
 ```text
+0. DISCOVER     automatically cluster indexed transcripts + git repos up to
+                cutoff into distinct endeavors (including abandoned/replaced);
+                ground started_at to min(earliest git commit, earliest session)
+                so mature in-use systems do not falsely fail cooling-off, and
+                verify cited commit:<sha> pointers against pre-cutoff git log
 1. POPULATION   eligible endeavors (including abandoned); < 8 -> NO_POST
                 eligible = distinct goal; ended (shipped, replaced, or
                 abandoned) >= 30 days ago, or in use for >= 30 days
@@ -106,7 +111,7 @@ Naive lookbacks over smooth work invite hype and project recaps.  Eight failure 
 5. SELECT       0 survivors -> NO_POST; else at most 1 by reader benefit
 ```
 
-The thresholds (`8`, `30 days`, `5`) are starting guesses to calibrate in replay.
+Stage 0 avoids hand-curating the endeavor list (which reintroduces human selection bias).  Timestamp grounding matters in practice: when clustering from a rolling window of recent transcripts, models otherwise stamp mature `in_use` projects with their most recent session date, making them look brand-new and falsely dropping them at cooling-off.  The thresholds (`8`, `30 days`, `5`) are starting guesses to calibrate in replay.
 
 ## Testing the gates and avoiding pitfalls
 
@@ -124,7 +129,7 @@ We will evaluate both gates over live and backfilled windows (backfilling older 
 - Windows reviewed (live and backfilled) and transcript volume preselected vs. skipped.
 - Track 1 and Track 2 candidates, quote/role verification pass rate, and fresh-session novelty drop rate.
 - `NO_POST` rate, replay results (positive, negative, and invariance pairs), and an independent audit of sampled live `NO_POST` windows to catch missed posts.
-- Human review accept/reject counts (with reasons) and token/dollar cost per accepted draft.
+- Human review accept/reject counts (with reasons), per-stage model/fallback attribution (so transient fallback models do not silently confound abstention rates), and token/dollar cost per accepted draft.
 
 ## References
 
